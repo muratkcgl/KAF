@@ -23,8 +23,11 @@ export function config(): Config {
     const msg = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
     throw new Error(`Yapılandırma hatası: ${msg}`);
   }
-  if (parsed.data.KAF_ENV === "canli" && !parsed.data.KAF_BASE_URL.startsWith("https://")) {
-    throw new Error("Canlı ortamda KAF_BASE_URL https:// ile başlamalı");
+  if (["canli", "deneme"].includes(parsed.data.KAF_ENV)) {
+    if (!parsed.data.KAF_BASE_URL.startsWith("https://")) throw new Error("Canlı ve deneme ortamında KAF_BASE_URL https:// ile başlamalı");
+    if (parsed.data.KAF_TRUSTED_PROXY_HOPS < 1) {
+      throw new Error("Canlı ve deneme ortamında uygulama ters vekil (Caddy) arkasında çalışmalı: KAF_TRUSTED_PROXY_HOPS=1");
+    }
   }
   cached = parsed.data;
   return cached;

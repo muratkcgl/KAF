@@ -36,7 +36,11 @@ export async function checkTotp(secret: string, code: string, afterStep?: number
     epochTolerance: TOLERANCE_SECONDS,
     ...(afterStep !== undefined && afterStep > 0 ? { afterTimeStep: afterStep } : {}),
   });
-  return result.valid ? result.timeStep : null;
+  if (!result.valid) return null;
+  // TOTP sonucu kullanılan zaman dilimini içerir (HOTP sonucu içermez).
+  const step = (result as { timeStep?: number }).timeStep;
+  if (typeof step !== "number") throw new Error("TOTP doğrulama sonucu zaman dilimi içermiyor");
+  return step;
 }
 
 /** Testler ve kurulum betiği için: şu anki kodu üretir. */

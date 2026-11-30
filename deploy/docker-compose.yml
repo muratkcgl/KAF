@@ -1,0 +1,31 @@
+# Deneme ortamı (Aşama 1-5). Sunucu sağlayıcısı henüz seçilmedi; bu dosya hazır bekler.
+# Gizli değerler .env dosyasında tutulur (depoya girmez).
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?}
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+  app:
+    build: ..
+    restart: unless-stopped
+    depends_on: [db]
+    environment:
+      DATABASE_URL: postgres://kaf_app:${KAF_APP_DB_PASSWORD:?}@db:5432/kaf
+      KAF_ENV: deneme
+      KAF_ENCRYPTION_KEY: ${KAF_ENCRYPTION_KEY:?}
+      KAF_BASE_URL: https://deneme.kuzenatilimfonu.com.tr
+      KAF_TRUSTED_PROXY_HOPS: "1"
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on: [app]
+volumes:
+  dbdata:
+  caddydata:

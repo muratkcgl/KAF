@@ -1,0 +1,6 @@
+# Deneme ortamı örneği. Canlı ortam için alan adı kuzenatilimfonu.com.tr olacak (Aşama 6).
+deneme.kuzenatilimfonu.com.tr {
+	encode gzip
+	header -Server
+	reverse_proxy app:3000
+}

@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_SUPERUSER_URL: postgres://postgres:postgres@localhost:5432/postgres
+      TEST_OWNER_DATABASE_URL: postgres://kaf_owner:owner_dev@localhost:5432/kaf_test
+      TEST_APP_DATABASE_URL: postgres://kaf_app:app_dev@localhost:5432/kaf_test
+      E2E_OWNER_DATABASE_URL: postgres://kaf_owner:owner_dev@localhost:5432/kaf_e2e
+      E2E_APP_DATABASE_URL: postgres://kaf_app:app_dev@localhost:5432/kaf_e2e
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Bağımlılık güvenlik taraması
+        run: npm audit --omit=dev --audit-level=high
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: Birim ve veritabanı testleri (gerçek PostgreSQL)
+        run: npm test
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Uçtan uca tarayıcı testleri
+        run: npx playwright test --trace off
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-sonuclari
+          path: test-results/
+          retention-days: 7
