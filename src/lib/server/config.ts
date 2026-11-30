@@ -1,0 +1,61 @@
+import { z } from "zod";
+
+const schema = z.object({
+  DATABASE_URL: z.string().min(1, "DATABASE_URL gerekli (kaf_app rolüyle bağlantı)"),
+  KAF_ENV: z.enum(["gelistirme", "test", "deneme", "canli"]),
+  // 32 baytlık anahtar, base64. TOTP gizli anahtarlarını şifrelemek için.
+  KAF_ENCRYPTION_KEY: z.string().refine((v) => Buffer.from(v, "base64").length === 32, {
+    message: "KAF_ENCRYPTION_KEY base64 kodlu 32 bayt olmalı",
+  }),
+  KAF_BASE_URL: z.string().url(),
+  // Uygulamanın önündeki güvenilir ters vekil (Caddy) sayısı. 0: X-Forwarded-For dikkate alınmaz.
+  KAF_TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).max(3).default(0),
+});
+
+export type Config = z.infer<typeof schema>;
+
+let cached: Config | null = null;
+
+export function config(): Config {
+  if (cached) return cached;
+  const parsed = schema.safeParse(process.env);
+  if (!parsed.success) {
+    const msg = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+    throw new Error(`Yapılandırma hatası: ${msg}`);
+  }
+  if (parsed.data.KAF_ENV === "canli" && !parsed.data.KAF_BASE_URL.startsWith("https://")) {
+    throw new Error("Canlı ortamda KAF_BASE_URL https:// ile başlamalı");
+  }
+  cached = parsed.data;
+  return cached;
+}
+
+export function isProduction(): boolean {
+  return config().KAF_ENV === "canli";
+}
+
+/** Güvenlik ayarları (KAF Kuralları v1, Bölüm 5). */
+export const SECURITY = {
+  passwordMinLength: 12,
+  passwordMaxLength: 128,
+  /** Şifre doğrulandıktan sonra TOTP için verilen süre. */
+  pendingSessionMinutes: 5,
+  /** Hareketsizlikte oturum sonu. */
+  idleTimeoutMinutes: 30,
+  /** Oturumun en uzun ömrü. */
+  absoluteSessionHours: 12,
+  /** Kritik işlemler için TOTP yeniden doğrulamasının geçerlilik süresi. */
+  stepUpMinutes: 5,
+  /** Hesap bazında: bu kadar hatalı denemede geçici kilit. */
+  accountFailureThreshold: 5,
+  /** IP bazında: aynı ağdan birden çok aile üyesi girebileceği için daha yüksek. */
+  ipFailureThreshold: 20,
+  /** İlk kilit süresi; her yeni kilitte iki katına çıkar (24 saat içinde). */
+  baseLockMinutes: 15,
+  maxLockMinutes: 24 * 60,
+  recoveryCodeCount: 10,
+  invitationDays: 7,
+  enrollmentMinutes: 30,
+  /** Aynı IP'den saatte en fazla başvuru. */
+  applicationsPerIpPerHour: 5,
+} as const;
