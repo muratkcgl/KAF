@@ -39,6 +39,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <nav aria-label="Ana menü">
                 <Link href="/">Ana sayfa</Link>
                 <Link href="/fon">Fon</Link>
+                <Link href="/panel">Üye paneli</Link>
+                <Link href="/raporlar">Raporlar</Link>
+                <Link href="/kapanis">Aylık kapanış</Link>
                 <Link href="/para-yatirma">Para yatırma</Link>
                 <Link href="/cekim">Para çekme</Link>
                 <Link href="/alim-satim">Alım-satım</Link>
