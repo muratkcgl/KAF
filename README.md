@@ -3,7 +3,8 @@
 KAF üyelerinin ortak birikim ve yatırımlarını takip ettiği web uygulaması (PWA).
 Mimari ve kurallar: "KAF – Mimari ve Tasarım Belgesi (Sürüm 0.1)" ve "KAF Kuralları v1".
 
-> **Durum:** Aşama 2 (finansal çekirdek: defter, hesaplar, fiyatlar, NAV/birim, para yatırma, çift onaylı alım-satım).
+> **Durum:** Aşama 3 (finansal yönetim: para çekme ve ayrılma, üyeye ödeme, varlık satış planı, gider/gelir, fiziki altın ve sayım,
+> banka ekstresi içe aktarma ve eşleştirme, işlem limitleri). Aşama 1 ve 2 tamamlandı.
 > Banka ekstresi, para çekme, fiziki altın, kapanış ve oylama sonraki aşamalarda.
 > Gerçek para ve gerçek veri işlenmez; hesap yapısı hukuki ve mali açıdan değerlendirilmeden canlıya çıkılmaz.
 
@@ -54,6 +55,30 @@ Mimari ve kurallar: "KAF – Mimari ve Tasarım Belgesi (Sürüm 0.1)" ve "KAF K
   `/dosya/<id>` üzerinden yetki denetimiyle açılır. Dekont ve sahiplik belgesini yükleyen kişi ve yöneticiler, fiyat ve işlem
   belgesini bütün aktif üyeler görür. Virüs taraması canlı sunucu kurulumunda (Aşama 6) eklenecek.
 - **Şeffaflık:** bütün aktif üyeler NAV'ı, üye paylarını, katkıları, işlemleri ve fiyat geçmişini görür.
+
+## Finansal yönetim (Aşama 3)
+
+- **Para çekme:** üye TL tutarı veya "tümü" ister. Talep, onaylandığı günün gün sonu NAV'ı ile (o günün katkı ve çekimleri hariç)
+  itfa edilir. Kısmi çekimde üye tam istediği tutarı alır, birim fon lehine 18. ondalıkta yukarı yuvarlanır; "tümü"de bütün
+  birimler itfa edilir, tutar kuruşta aşağı yuvarlanır. Tutar o an sabitlenir ve "üyelere ödenecek" borcuna geçer. Kimse kendi
+  çekimini onaylayamaz (veritabanı da reddeder). Gün sonu değeri istenen tutara yetmezse itfa yapılmaz; talep gerekçeyle reddedilir.
+- **Ödeme:** bir yetkili dekontla girer, "işlem doğrulama" yetkili başka biri onaylayınca deftere yazılır. Bir çekim birden çok
+  ödemeyle kapanabilir; ödemeler toplamı itfa tutarını aşamaz (veritabanı denetimi). Tam çekimde ödeme bitince üye "ayrıldı" olur.
+- **Gider ve gelir:** çift onaylı; giderler NAV'ı düşürür, gelirler artırır. NAV'ı kesinleşmiş güne yazılamaz.
+- **Fiziki altın:** yönetici türleri (adet/gram, birimdeki saf altın) ve kesinti oranlarını girer; oranı başka bir yetkili onaylar.
+  Değer = saf altın × has altın gram alış fiyatı × (1 − kesinti). Aylık sayım iki kişiyle yapılır; fark açıklamayla ve onayla
+  "sayım farkı" olarak deftere yazılır. 35 gündür onaylı sayımı olmayan hesap NAV kaydında uyarı olarak görünür.
+- **İşlem limitleri:** üyeye ödeme, gider ve alım-satımda işlem başına üst limit. Aşan işlem reddedilir. Değişiklik gerekçe ister
+  ve en erken 24 saat sonra yürürlüğe girer (veritabanı da denetler).
+- **Banka ekstresi:** CSV veya Excel (.xlsx) yüklenir; Türk bankalarının yaygın başlıkları, Türkçe sayı/tarih biçimleri ve
+  Windows-1254 kodlaması tanınır. Okunamayan satır varsa dosyanın tamamı reddedilir. Aynı dosya ve çakışan dönemdeki aynı hareket
+  iki kez işlenmez. Satırlar referans kodu ve tutar/tarihle (±3 gün) katkı, ödeme, gider, gelir ve alım-satımla eşleşir; aday
+  birden fazlaysa karar inceleme yetkilisinindir. Eşleşmeyen gelen para "Tanımlanmamış gelen para" (2001) hesabına yazılır
+  (NAV değişmez) ve katkı onayında veya gelir kaydında o satır seçilince kapanır; para iki kez sayılmaz. NAV kaydında banka
+  bakiyesi, sayım ve inceleme kuyruğu denetimleri uyarı verir (aylık kapanış reddedecek, Aşama 5). PDF otomatik okunmaz
+  (kullanıcı kararı, 2026-12-01): üye PDF dekontu yükler, yetkili dekontu açıp kontrol ederek onaylar. Ekstre yükleme isteğe bağlı
+  bir mutabakat aracıdır.
+- **Kuruluş limitleri** (kullanıcı kararı, 2026-12-01): üyeye ödeme 5.000 TL, gider 1.000 TL, alım-satım 10.000 TL (işlem başına).
 
 ## Geliştirme ortamı
 

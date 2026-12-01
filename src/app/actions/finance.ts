@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import type { ActionData } from "@/components/ActionForm";
 import { addAccountHolder, createCustodyAccount, endAccountHolder, setHoldingArrangement } from "@/lib/server/finance/accounts";
-import { attachReceipt, cancelDepositNotice, confirmDeposit, createDepositNotice, rejectDeposit, setMinContribution, unitizePending } from "@/lib/server/finance/deposits";
+import { processPending } from "@/lib/server/finance/pending";
+import { attachReceipt, cancelDepositNotice, confirmDeposit, createDepositNotice, rejectDeposit, setMinContribution } from "@/lib/server/finance/deposits";
 import { fileFromForm } from "@/lib/server/finance/files";
 import { addMarketHoliday, decidePrice, enterValuationPrice } from "@/lib/server/finance/prices";
 import { freezeNavFor } from "@/lib/server/finance/queries";
@@ -150,8 +151,10 @@ export async function confirmDepositAction(noticeId: string, _prev: R, form: For
       valueDate: field(form, "valueDate"),
       actualAmount: field(form, "actualAmount"),
       bankReference: field(form, "bankReference"),
+      statementLineId: field(form, "statementLineId") || null,
     });
     revalidatePath("/para-yatirma");
+    revalidatePath("/ekstre");
     revalidatePath("/fon");
     return {
       status: "ok",
@@ -172,11 +175,12 @@ export async function rejectDepositAction(noticeId: string, _prev: R, form: Form
 
 export async function unitizePendingAction(_prev: R): Promise<R> {
   return runAction(async () => {
-    const r = await unitizePending(await requireActor());
+    const r = await processPending(await requireActor());
     revalidatePath("/para-yatirma");
+    revalidatePath("/cekim");
     revalidatePath("/fon");
-    const waiting = r.waiting.map((w) => `${w.reference}: ${w.reason}`).join(" · ");
-    return { status: "ok", message: `${r.done} katkı birime dönüştü.${waiting ? ` Bekleyenler: ${waiting}` : ""}` };
+    const waiting = r.waiting.map((w) => `${w.label}: ${w.reason}`).join(" · ");
+    return { status: "ok", message: `${r.units} katkı birime dönüştü, ${r.redeemed} çekim itfa edildi.${waiting ? ` Bekleyenler: ${waiting}` : ""}` };
   });
 }
 
@@ -201,6 +205,7 @@ export async function createTradeAction(_prev: R, form: FormData): Promise<R> {
       feeAmount: field(form, "feeAmount"),
       valueDate: field(form, "valueDate"),
       note: field(form, "note"),
+      physicalTypeId: field(form, "physicalTypeId") || null,
       evidence: await fileFromForm(form.get("evidence")),
     });
     revalidatePath("/alim-satim");

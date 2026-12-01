@@ -11,6 +11,7 @@ import { storeFile } from "./files";
 import { accountMinBalanceFrom, lastFrozenNavDate, ledgerAccountOfCustody, lockFinance, postEntry, systemAccountId, type LineInput } from "./ledger";
 import { D, formatTl, parseAmount, toDb, ZERO } from "./money";
 import { notifyHolders } from "./deposits";
+import { enforceLimit } from "./limits";
 
 export type TradeSide = "alim" | "satim";
 
@@ -25,6 +26,7 @@ interface TradeRow {
   value_date: string;
   created_by: string;
   status: string;
+  physical_gold_type_id: string | null;
 }
 
 async function accountInfo(db: Db, id: string) {
@@ -50,6 +52,8 @@ export async function createTrade(
     feeAmount?: string;
     valueDate: string;
     note?: string;
+    /** Fiziki altın hesabında zorunlu: işlem gören altın türü. */
+    physicalTypeId?: string | null;
     evidence: { data: Buffer; originalName: string } | null;
   },
 ): Promise<string> {
@@ -69,7 +73,18 @@ export async function createTrade(
     const cash = await accountInfo(db, cashAccountId);
     if (!asset || asset.closed_at || asset.asset_type === "TRY") throw new KafError("hesap", "Açık bir altın veya döviz hesabı seçin.");
     if (!cash || cash.closed_at || cash.asset_type !== "TRY") throw new KafError("hesap", "Açık bir TL hesabı seçin.");
-    const quantity = parseAmount(raw.quantity, asset.input_decimals, "Miktar");
+    let physicalTypeId: string | null = null;
+    let decimals = asset.input_decimals;
+    if (asset.asset_type === "XAU_FIZIKI") {
+      physicalTypeId = z.string().uuid("Fiziki altın türünü seçin.").parse(raw.physicalTypeId ?? "");
+      const pt = await maybeOne<{ input_decimals: number }>(db, "select input_decimals from physical_gold_types where id = $1 and closed_at is null", [physicalTypeId]);
+      if (!pt) throw new KafError("tur", "Geçerli bir fiziki altın türü seçin.");
+      decimals = pt.input_decimals;
+    } else if (raw.physicalTypeId) {
+      throw new KafError("tur", "Altın türü yalnızca fiziki altın hesabında seçilir.");
+    }
+    const quantity = parseAmount(raw.quantity, decimals, "Miktar");
+    await enforceLimit(db, "alim_satim", gross);
     const last = await lastFrozenNavDate(db);
     if (last && raw.valueDate <= last) {
       throw new KafError("nav_kesin", `${last} tarihine kadar NAV kesinleşti. İşlem tarihi bu tarihten sonra olmalı.`);
@@ -77,9 +92,9 @@ export async function createTrade(
     const fileId = await storeFile(db, actor.userId, { ...raw.evidence!, purpose: "islem_belgesi" });
     const t = await one<{ id: string }>(
       db,
-      `insert into trades (side, asset_custody_account_id, cash_custody_account_id, quantity, gross_amount, fee_amount, value_date, note, evidence_file_id, created_by, created_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`,
-      [side, asset.id, cash.id, toDb(quantity), toDb(gross), toDb(fee), raw.valueDate, note || null, fileId, actor.userId, now()],
+      `insert into trades (side, asset_custody_account_id, cash_custody_account_id, quantity, gross_amount, fee_amount, value_date, note, evidence_file_id, created_by, created_at, physical_gold_type_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id`,
+      [side, asset.id, cash.id, toDb(quantity), toDb(gross), toDb(fee), raw.valueDate, note || null, fileId, actor.userId, now(), physicalTypeId],
     );
     await audit(db, {
       actorUserId: actor.userId, actorIp: actor.ip, action: "alim_satim_girildi", entityType: "trade", entityId: t.id,
@@ -128,8 +143,8 @@ export async function approveTrade(actor: Actor, tradeId: string): Promise<void>
     await lockFinance(db);
     const t = await maybeOne<TradeRow>(
       db,
-      `select id, side, asset_custody_account_id, cash_custody_account_id, quantity::text, gross_amount::text, fee_amount::text, value_date, created_by, status
-         from trades where id = $1 for update`,
+      `select id, side, asset_custody_account_id, cash_custody_account_id, quantity::text, gross_amount::text, fee_amount::text, value_date, created_by, status,
+              physical_gold_type_id from trades where id = $1 for update`,
       [tradeId],
     );
     if (!t || t.status !== "onay_bekliyor") throw new KafError("bulunamadi", "Onay bekleyen işlem bulunamadı.");
@@ -137,7 +152,8 @@ export async function approveTrade(actor: Actor, tradeId: string): Promise<void>
     const quantity = new D(t.quantity);
     const gross = new D(t.gross_amount);
     const fee = new D(t.fee_amount);
-    const asset = await ledgerAccountOfCustody(db, t.asset_custody_account_id);
+    await enforceLimit(db, "alim_satim", gross);
+    const asset = await ledgerAccountOfCustody(db, t.asset_custody_account_id, t.physical_gold_type_id);
     const cash = await ledgerAccountOfCustody(db, t.cash_custody_account_id);
     // Hesap hiçbir gün eksiye düşemez: işlem tarihinden bugüne en düşük bakiye yeterli olmalı.
     if (t.side === "alim") {
@@ -216,6 +232,8 @@ export interface TradeListRow {
   created_at: Date;
   decided_by_name: string | null;
   decision_reason: string | null;
+  physical_type_name: string | null;
+  physical_unit: string | null;
 }
 
 /** Bütün üyeler alım-satımları görür (şeffaflık). */
@@ -226,9 +244,9 @@ export async function listTrades(actor: Actor): Promise<TradeListRow[]> {
       db,
       `select t.id, t.side, a.name as asset_account, a.asset_type, c.name as cash_account, t.quantity::text, t.gross_amount::text, t.fee_amount::text,
               t.value_date, t.note, t.evidence_file_id, t.status, t.created_by, u.full_name as created_by_name, t.created_at,
-              du.full_name as decided_by_name, ap.reason as decision_reason
+              du.full_name as decided_by_name, ap.reason as decision_reason, pt.name as physical_type_name, pt.unit as physical_unit
          from trades t join custody_accounts a on a.id = t.asset_custody_account_id join custody_accounts c on c.id = t.cash_custody_account_id
-         join users u on u.id = t.created_by
+         join users u on u.id = t.created_by left join physical_gold_types pt on pt.id = t.physical_gold_type_id
          left join approvals ap on ap.subject_type = 'trade' and ap.subject_id = t.id
          left join users du on du.id = ap.approver_id
         order by t.created_at desc limit 300`,

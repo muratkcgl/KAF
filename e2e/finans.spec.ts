@@ -82,3 +82,65 @@ test("hesap açılır, para yatırma bildirilir, başka yetkili onaylar, katkı 
   await page.getByRole("link", { name: "Para yatırma" }).click();
   await expect(page.getByTestId("bildirimlerim")).toContainText("Birime dönüştü");
 });
+
+function todayIstanbul(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+const tr = (iso: string) => iso.split("-").reverse().join(".");
+
+test("gider çift onayla deftere yazılır ve NAV'ı düşürür; banka ekstresi yüklenince katkı ve gider otomatik eşleşir", async ({ page, browser }) => {
+  await login(page, admin);
+
+  // 1) Ana yönetici 100 TL banka masrafı girer; onaylanana kadar NAV değişmez.
+  await page.getByRole("link", { name: "Giderler" }).click();
+  await stepUp(page, admin.secret);
+  const form = page.locator("section", { has: page.getByRole("heading", { name: "Yeni gider" }) });
+  await form.getByLabel("Tür").selectOption("5101");
+  await form.getByLabel("Tutar (TL)").fill("100");
+  await form.getByLabel("Açıklama").fill("Hesap işletim ücreti");
+  await form.getByRole("button", { name: "Gideri kaydet" }).click();
+  await expect(page.getByText("Gider kaydedildi")).toBeVisible();
+  await page.reload();
+  // Giren kişi kendi giderini onaylayamaz.
+  await expect(page.getByTestId("giderler").getByRole("button", { name: "Onayla" })).toHaveCount(0);
+
+  // 2) Yardımcı yönetici (işlem doğrulama) onaylar.
+  const ctx = await browser.newContext();
+  const p2 = await ctx.newPage();
+  await login(p2, deputy);
+  await p2.getByRole("link", { name: "Giderler" }).click();
+  await stepUp(p2, deputy.secret);
+  await p2.getByTestId("giderler").getByRole("button", { name: "Onayla" }).click();
+  await expect(p2.getByTestId("giderler")).toContainText("Onaylandı, deftere yazıldı");
+  await ctx.close();
+
+  await page.getByRole("link", { name: "Fon", exact: true }).click();
+  await expect(page.getByTestId("guncel-nav")).toHaveText("5.900,00 TL");
+
+  // 3) Ekstre: dünkü 6.000 TL (referanslı) ve bugünkü 100 TL masraf. İkisi de otomatik eşleşir.
+  await page.getByRole("link", { name: "Para yatırma" }).click();
+  const ref = (await page.getByTestId("bildirimlerim").innerText()).match(/KAF-[0-9A-Z]{4}-[0-9A-Z]{4}/)![0];
+  const csv = ["İşlem Tarihi;Açıklama;Tutar;Bakiye", `${tr(yesterdayIstanbul())};FAST ${ref} ANA YONETICI;6.000,00;6.000,00`, `${tr(todayIstanbul())};HESAP ISLETIM UCRETI;-100,00;5.900,00`].join("\n");
+  await page.getByRole("link", { name: "Ekstre" }).click();
+  await page.getByLabel("Dosya (CSV veya .xlsx)").setInputFiles({ name: "ekstre.csv", mimeType: "text/csv", buffer: Buffer.from(csv, "utf8") });
+  await page.getByRole("button", { name: "Yükle ve eşleştir" }).click();
+  await expect(page.getByText("2 satır okundu (0 tanesi önceki ekstrelerde vardı). 2 eşleşti, 0 tanımsız giriş, 0 incelemeye düştü.")).toBeVisible();
+  await page.reload();
+  await expect(page.getByText("İncelenecek hareket yok.")).toBeVisible();
+  await page.getByTestId("ekstreler").getByRole("link", { name: "Satırlar" }).click();
+  await expect(page.getByTestId("ekstre-satirlari")).toContainText("Katkı (otomatik)");
+  await expect(page.getByTestId("ekstre-satirlari")).toContainText("Gider (otomatik)");
+
+  // 4) Limitler sayfası: kuruluş limitleri (ödeme 5.000, gider 1.000, alım-satım 10.000 TL).
+  await page.getByRole("link", { name: "Limitler" }).click();
+  await expect(page.getByTestId("limitler")).toContainText("Üyeye ödeme5.000,00");
+  await expect(page.getByTestId("limitler")).toContainText("Gider1.000,00");
+  await expect(page.getByTestId("limitler")).toContainText("Altın/döviz alım-satımı10.000,00");
+
+  // 5) Çekim ve fiziki altın sayfaları açılır; üye talep formunu görür.
+  await page.getByRole("link", { name: "Para çekme" }).click();
+  await expect(page.getByRole("button", { name: "Talep gönder" })).toBeVisible();
+  await expect(page.getByTestId("odenecek")).toHaveText("0,00 TL");
+  await page.getByRole("link", { name: "Fiziki altın" }).click();
+  await expect(page.getByText("Henüz tür tanımlanmadı.")).toBeVisible();
+});

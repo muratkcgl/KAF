@@ -105,7 +105,7 @@ export default async function AccountsPage() {
               <label>Banka / kurum<input name="institutionName" required minLength={2} maxLength={120} /></label>
               <label>
                 Varlık türü
-                <select name="assetType">{Object.entries(ASSET_NAMES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+                <select name="assetType">{Object.entries(ASSET_NAMES).filter(([k]) => k !== "XAU_HAS").map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
               </label>
             </div>
             <div className="form-satir">

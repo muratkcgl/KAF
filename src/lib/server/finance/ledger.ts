@@ -11,7 +11,16 @@ export async function lockFinance(db: Db): Promise<void> {
   await db.query("select pg_advisory_xact_lock(7270100)");
 }
 
-export type EntryKind = "katki" | "alim" | "satim" | "ters_kayit";
+export type EntryKind = "katki" | "itfa" | "odeme" | "alim" | "satim" | "gider" | "gelir" | "tanimsiz_giris" | "sayim_farki" | "tanimsiz_kapama" | "ters_kayit";
+
+/**
+ * Kesinleşmiş NAV tarihine geriye dönük yazılabilen kayıt türleri:
+ * - katki ve itfa: o günün resmi NAV'ı ile birim ihracı/itfası; NAV kaydı bu işlemleri zaten hariç tutar.
+ * - odeme, tanimsiz_giris ve tanimsiz_kapama: NAV'ı değiştirmez (varlık ve yükümlülük aynı tutarda değişir).
+ * NAV'ı değiştiren diğer kayıtlar (alım-satım, gider, gelir, sayım farkı) kesinleşmiş güne yazılamaz;
+ * bunlar Aşama 4'teki tarihsel düzeltme sürecinden geçer (kullanıcı kararı, 2026-12-01).
+ */
+export const BACKDATABLE_KINDS: ReadonlySet<EntryKind> = new Set(["katki", "itfa", "odeme", "tanimsiz_giris", "tanimsiz_kapama"]);
 
 export interface LineInput {
   accountId: string;
@@ -49,7 +58,7 @@ export async function postEntry(
   const sum = e.lines.reduce((a, l) => a.plus(l.tl), ZERO);
   if (!sum.isZero()) throw new Error(`Defter kaydı dengede değil: ${sum.toFixed()}`);
   if (e.valueDate > todayIstanbul()) throw new KafError("tarih", "İleri tarihli kayıt yapılamaz.");
-  if (e.kind !== "katki") {
+  if (!BACKDATABLE_KINDS.has(e.kind)) {
     const last = await lastFrozenNavDate(db);
     if (last && e.valueDate <= last) {
       throw new KafError(
@@ -75,12 +84,19 @@ export async function postEntry(
   return { id: entry.id, entryNo: entry.entry_no };
 }
 
-export async function systemAccountId(db: Db, code: "2001" | "2101" | "3001" | "5001"): Promise<string> {
+export type SystemAccountCode = "2001" | "2101" | "3001" | "4001" | "5001" | "5101" | "5102" | "5103" | "5104" | "5199" | "5901";
+
+export async function systemAccountId(db: Db, code: SystemAccountCode): Promise<string> {
   return (await one<{ id: string }>(db, "select id from ledger_accounts where code = $1", [code])).id;
 }
 
-export async function ledgerAccountOfCustody(db: Db, custodyAccountId: string): Promise<{ id: string; asset_type: string }> {
-  return one(db, "select id, asset_type from ledger_accounts where custody_account_id = $1", [custodyAccountId]);
+/** Saklama hesabının defter hesabı. Fiziki altın hesabında tür verilmelidir; o türün hesabı yoksa açılır. */
+export async function ledgerAccountOfCustody(db: Db, custodyAccountId: string, physicalTypeId?: string | null): Promise<{ id: string; asset_type: string }> {
+  if (physicalTypeId) {
+    const r = await one<{ id: string }>(db, "select kaf_physical_ledger_account($1, $2) as id", [custodyAccountId, physicalTypeId]);
+    return { id: r.id, asset_type: "XAU_FIZIKI" };
+  }
+  return one(db, "select id, asset_type from ledger_accounts where custody_account_id = $1 and physical_gold_type_id is null", [custodyAccountId]);
 }
 
 /** Hesabın kendi birimindeki bakiyesi (borç pozitif). upTo verilirse o tarih dahil. */

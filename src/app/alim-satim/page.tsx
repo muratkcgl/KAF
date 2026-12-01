@@ -4,6 +4,7 @@ import { hasCapability } from "@/lib/server/authz/roles";
 import { listCustodyAccounts } from "@/lib/server/finance/accounts";
 import { todayIstanbul } from "@/lib/server/finance/dates";
 import { formatTl } from "@/lib/server/finance/money";
+import { listPhysicalTypes } from "@/lib/server/finance/physical";
 import { listTrades } from "@/lib/server/finance/trades";
 import { currentAuthority, requireActor } from "@/lib/web/auth";
 import { ASSET_NAMES, TRADE_STATUS_NAMES, formatDateTime, formatQty } from "@/lib/web/format";
@@ -16,7 +17,8 @@ export default async function TradesPage() {
   const authority = await currentAuthority();
   const canCreate = hasCapability(authority, "fon_yonetimi");
   const canApprove = hasCapability(authority, "islem_dogrulama");
-  const [accounts, trades] = await Promise.all([listCustodyAccounts(actor), listTrades(actor)]);
+  const [accounts, trades, types] = await Promise.all([listCustodyAccounts(actor), listTrades(actor), listPhysicalTypes(actor)]);
+  const openTypes = types.filter((t) => !t.closed_at);
   const open = accounts.filter((a) => !a.closed_at);
   const assetAccounts = open.filter((a) => a.asset_type !== "TRY");
   const cashAccounts = open.filter((a) => a.asset_type === "TRY");
@@ -53,8 +55,17 @@ export default async function TradesPage() {
                     </select>
                   </label>
                 </div>
+                {openTypes.length > 0 && assetAccounts.some((a) => a.asset_type === "XAU_FIZIKI") && (
+                  <label>
+                    Fiziki altın türü (yalnızca fiziki altın hesabında)
+                    <select name="physicalTypeId" defaultValue="">
+                      <option value="">–</option>
+                      {openTypes.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.unit === "adet" ? "adet" : "gram"})</option>)}
+                    </select>
+                  </label>
+                )}
                 <div className="form-satir">
-                  <label>Miktar (gram veya döviz)<input name="quantity" inputMode="decimal" required placeholder="ör. 10,5" /></label>
+                  <label>Miktar (gram, adet veya döviz)<input name="quantity" inputMode="decimal" required placeholder="ör. 10,5" /></label>
                   <label>İşlem tutarı, masraf hariç (TL)<input name="grossAmount" inputMode="decimal" required placeholder="ör. 43250,00" /></label>
                   <label>Masraf/komisyon (TL)<input name="feeAmount" inputMode="decimal" defaultValue="0" /></label>
                   <label>İşlem tarihi<input name="valueDate" type="date" required defaultValue={today} max={today} /></label>
@@ -76,8 +87,8 @@ export default async function TradesPage() {
               {trades.map((t) => (
                 <tr key={t.id}>
                   <td>{t.value_date}</td>
-                  <td>{t.side === "alim" ? "Alım" : "Satım"}: {t.asset_account}<br /><span className="muted">{t.cash_account}{t.note ? ` · ${t.note}` : ""}</span></td>
-                  <td className="sag">{formatQty(t.quantity)} {t.asset_type === "USD" || t.asset_type === "EUR" ? t.asset_type : "gr"}</td>
+                  <td>{t.side === "alim" ? "Alım" : "Satım"}: {t.asset_account}{t.physical_type_name && ` · ${t.physical_type_name}`}<br /><span className="muted">{t.cash_account}{t.note ? ` · ${t.note}` : ""}</span></td>
+                  <td className="sag">{formatQty(t.quantity)} {t.asset_type === "USD" || t.asset_type === "EUR" ? t.asset_type : t.physical_unit === "adet" ? "adet" : "gr"}</td>
                   <td className="sag">{formatTl(t.gross_amount)}</td>
                   <td className="sag">{formatTl(t.fee_amount)}</td>
                   <td>{t.created_by_name}<br /><span className="muted">{t.decided_by_name ?? "–"} · {formatDateTime(t.created_at)}</span></td>

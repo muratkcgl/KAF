@@ -4,6 +4,8 @@ import { dayHasEnded } from "./dates";
 import { lockFinance } from "./ledger";
 import { D, ZERO, largestRemainder, toDb, type Dec } from "./money";
 import { pricingDayFor, valuationPriceFor } from "./prices";
+import { physicalCountCheck, physicalUnitPrice } from "./physical";
+import { bankReconciliationCheck, reviewQueueCheck } from "./statements";
 import { memberValue, unitPrice } from "./units";
 
 export interface ValuationLine {
@@ -34,15 +36,15 @@ export interface Valuation {
  * Birim sayısı da aynı kurala göre sayılır; böylece para ve birim her zaman birlikte hareket eder.
  */
 export async function valuate(db: Db, date: string, mode: "once" | "sonra"): Promise<Valuation> {
-  const qty = await many<{ id: string; code: string; name: string; kind: "varlik" | "yukumluluk"; asset_type: string; q: string }>(
+  const qty = await many<{ id: string; code: string; name: string; kind: "varlik" | "yukumluluk"; asset_type: string; physical_gold_type_id: string | null; q: string }>(
     db,
-    `select a.id, a.code, a.name, a.kind, a.asset_type, coalesce(sum(l.quantity), 0)::text as q
+    `select a.id, a.code, a.name, a.kind, a.asset_type, a.physical_gold_type_id, coalesce(sum(l.quantity), 0)::text as q
        from ledger_accounts a
        left join journal_lines l on l.account_id = a.id
        left join journal_entries e on e.id = l.entry_id
       where a.kind in ('varlik', 'yukumluluk')
-        and (e.id is null or (e.value_date <= $1 and ($2 = 'sonra' or not (e.kind = 'katki' and e.value_date = $1))))
-      group by a.id, a.code, a.name, a.kind, a.asset_type
+        and (e.id is null or (e.value_date <= $1 and ($2 = 'sonra' or not (e.kind in ('katki', 'itfa') and e.value_date = $1))))
+      group by a.id, a.code, a.name, a.kind, a.asset_type, a.physical_gold_type_id
       order by a.code`,
     [date, mode],
   );
@@ -53,9 +55,16 @@ export async function valuate(db: Db, date: string, mode: "once" | "sonra"): Pro
   for (const r of qty) {
     const quantity = new D(r.q);
     if (quantity.isZero()) continue;
-    const p = await valuationPriceFor(db, r.asset_type, date);
+    let p: { priceId: string; value: Dec } | null;
+    if (r.physical_gold_type_id) {
+      const pp = await physicalUnitPrice(db, r.physical_gold_type_id, date);
+      if ("missing" in pp) {
+        if (!missing.includes(pp.missing)) missing.push(pp.missing);
+        p = null;
+      } else p = { priceId: pp.hasPriceId, value: pp.value };
+    } else p = await valuationPriceFor(db, r.asset_type, date);
     if (!p) {
-      if (!missing.includes(r.asset_type)) missing.push(r.asset_type);
+      if (!r.physical_gold_type_id && !missing.includes(r.asset_type)) missing.push(r.asset_type);
       lines.push({ ledgerAccountId: r.id, code: r.code, name: r.name, kind: r.kind, assetType: r.asset_type, quantity, priceId: null, price: null, value: null });
       continue;
     }
@@ -99,7 +108,8 @@ export async function memberPositions(db: Db, v: Valuation, mode: "once" | "sonr
 export interface ReconciliationCheck {
   code: string;
   label: string;
-  status: "gecti" | "kaldi" | "henuz_yok";
+  /** kaldi: NAV kesinleşmez. uyari: NAV kesinleşir ama uyarı kaydedilir (aylık kapanış bunları reddeder, Aşama 5). */
+  status: "gecti" | "kaldi" | "uyari" | "henuz_yok";
   detail?: string;
 }
 
@@ -122,10 +132,15 @@ async function reconciliation(db: Db, v: Valuation): Promise<ReconciliationCheck
       status: v.unitsOutstanding.isZero() || (valueSum.minus(v.nav).abs().lt("1e-20") && displaySum.eq(navRounded)) ? "gecti" : "kaldi",
     },
     { code: "fiyatlar", label: "Değerlemede eksik veya eski fiyat yok", status: v.missingPrices.length === 0 ? "gecti" : "kaldi", detail: v.missingPrices.join(", ") || undefined },
-    { code: "banka_mutabakati", label: "Banka bakiyeleri son ekstreyle aynı", status: "henuz_yok", detail: "Banka ekstresi modülü Aşama 3'te" },
-    { code: "fiziki_sayim", label: "Fiziki altın son sayımla tutarlı", status: "henuz_yok", detail: "Fiziki altın sayımı Aşama 3'te" },
-    { code: "inceleme_kuyrugu", label: "Eşleşmemiş banka hareketi yok", status: "henuz_yok", detail: "Banka ekstresi modülü Aşama 3'te" },
+    { code: "banka_mutabakati", label: "Banka bakiyeleri son ekstreyle aynı", ...(await warnCheck(bankReconciliationCheck(db, v.date))) },
+    { code: "fiziki_sayim", label: "Fiziki altın son 35 günde çift kişiyle sayıldı", ...(await warnCheck(physicalCountCheck(db, v.date))) },
+    { code: "inceleme_kuyrugu", label: "Eşleşmemiş veya incelenmemiş banka hareketi yok", ...(await warnCheck(reviewQueueCheck(db, v.date))) },
   ];
+}
+
+async function warnCheck(p: Promise<{ ok: boolean; detail?: string }>): Promise<Pick<ReconciliationCheck, "status" | "detail">> {
+  const r = await p;
+  return r.ok ? { status: "gecti", detail: r.detail } : { status: "uyari", detail: r.detail };
 }
 
 export interface NavSnapshot {

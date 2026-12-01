@@ -76,7 +76,63 @@ export const AUDIT_ACTION_NAMES: Record<string, string> = {
   alim_satim_iptal: "Alım-satım iptal edildi",
   nav_kesinlesti: "NAV elle kesinleştirildi",
   katki_alt_siniri_degisti: "Katkı alt sınırı değişti",
+  cekim_talep_edildi: "Çekim talep edildi",
+  cekim_iptal: "Çekim talebi iptal edildi",
+  cekim_onaylandi: "Çekim onaylandı",
+  cekim_reddedildi: "Çekim reddedildi",
+  birim_itfa_edildi: "Birim itfa edildi",
+  odeme_girildi: "Üyeye ödeme girildi",
+  odeme_onaylandi: "Üyeye ödeme onaylandı (deftere yazıldı)",
+  odeme_reddedildi: "Üyeye ödeme reddedildi",
+  odeme_iptal: "Üyeye ödeme iptal edildi",
+  satis_plani_olusturuldu: "Varlık satış planı oluşturuldu",
+  satis_plani_gerceklesti: "Satış planı gerçekleşti",
+  satis_plani_iptal: "Satış planı iptal edildi",
+  gider_girildi: "Gider girildi",
+  gider_onaylandi: "Gider onaylandı (deftere yazıldı)",
+  gider_reddedildi: "Gider reddedildi",
+  gider_iptal: "Gider iptal edildi",
+  gelir_girildi: "Gelir girildi",
+  gelir_onaylandi: "Gelir onaylandı (deftere yazıldı)",
+  gelir_reddedildi: "Gelir reddedildi",
+  gelir_iptal: "Gelir iptal edildi",
+  ekstre_yuklendi: "Banka ekstresi yüklendi",
+  ekstre_satiri_eslesti: "Ekstre satırı elle eşleştirildi",
+  ekstre_yeniden_eslesti: "Ekstre satırları yeniden eşleştirildi",
+  inceleme_kapatildi: "İnceleme maddesi kapatıldı",
+  fiziki_altin_turu_eklendi: "Fiziki altın türü eklendi",
+  kesinti_orani_girildi: "Kesinti oranı girildi",
+  kesinti_orani_onaylandi: "Kesinti oranı onaylandı",
+  kesinti_orani_reddedildi: "Kesinti oranı reddedildi",
+  fiziki_sayim_girildi: "Fiziki sayım girildi",
+  fiziki_sayim_onaylandi: "Fiziki sayım onaylandı",
+  fiziki_sayim_reddedildi: "Fiziki sayım reddedildi",
+  limit_degisikligi_kaydedildi: "İşlem limiti değişikliği kaydedildi (24 saat sonra geçerli)",
 };
+
+export const WITHDRAWAL_STATUS_NAMES: Record<string, string> = {
+  talep_edildi: "Onay bekliyor",
+  onaylandi: "Onaylandı, gün sonu NAV'ı bekleniyor",
+  itfa_edildi: "İtfa edildi, ödeme bekliyor",
+  odendi: "Ödendi",
+  reddedildi: "Reddedildi",
+  iptal: "İptal edildi",
+};
+
+export const SALE_PLAN_STATUS_NAMES: Record<string, string> = { planlandi: "Planlandı", gerceklesti: "Gerçekleşti", iptal: "İptal edildi" };
+
+export const REVIEW_REASON_NAMES: Record<string, string> = {
+  eslesmedi: "Kayıtlı bir işlemle eşleşmedi",
+  mukerrer: "Mükerrer olabilir",
+  tanimsiz_giris: "Tanımlanmamış gelen para (2001'de bekliyor)",
+  tutar_farkli: "Referans tuttu, tutar farklı",
+};
+
+export const MATCH_TARGET_NAMES: Record<string, string> = {
+  deposit_notice: "Katkı", payout: "Üyeye ödeme", expense: "Gider", income: "Gelir", trade: "Alım-satım", tanimsiz: "Tanımsız giriş",
+};
+
+export const COUNT_STATUS_NAMES: Record<string, string> = { onay_bekliyor: "İkinci kişinin onayını bekliyor", onaylandi: "Onaylandı", reddedildi: "Reddedildi" };
 
 export const ASSET_NAMES: Record<string, string> = {
   TRY: "TL",
@@ -84,6 +140,8 @@ export const ASSET_NAMES: Record<string, string> = {
   EUR: "Euro",
   XAU_BANKA: "Banka altını (gr)",
   XAU_YATIRIM: "Yatırım hesabı altını (gr)",
+  XAU_FIZIKI: "Fiziki altın (türlere göre)",
+  XAU_HAS: "Has altın alış fiyatı (gr, fiziki altın değerlemesi için)",
 };
 
 export const DEPOSIT_STATUS_NAMES: Record<string, string> = {

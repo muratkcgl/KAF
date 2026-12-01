@@ -5,6 +5,7 @@ import { createTrade, approveTrade } from "../src/lib/server/finance/trades";
 import { addDays, todayIstanbul } from "../src/lib/server/finance/dates";
 import { D, largestRemainder, parseAmount, type Dec } from "../src/lib/server/finance/money";
 import { memberValue, unitsForContribution } from "../src/lib/server/finance/units";
+import { redemptionFor } from "../src/lib/server/finance/withdrawals";
 import { freshDatabase } from "./support/fixtures";
 import { approvedPrice, deposit, evidence, pastWeekdays, positions, setupFund, stepUp, trade, type Fund } from "./support/finance";
 
@@ -14,6 +15,36 @@ const amountArb = fc.bigInt({ min: 1n, max: 1_000_000_000n }).map((k) => new D(k
 const navArb = fc.bigInt({ min: 1_000_000n, max: 10_000_000_000_000_000n }).map((k) => new D(k.toString()).div(1e8));
 /** Dolaşımdaki birim: 18 ondalıklı, 0,001 – 10.000.000 */
 const unitsArb = fc.bigInt({ min: 10n ** 15n, max: 10n ** 25n }).map((k) => new D(k.toString()).div(new D(10).pow(18)));
+
+describe("çekim hesabı (rastgele, saf fonksiyon)", () => {
+  it("kısmi ve tam çekimde kalan üyelerin birim değeri düşmez; üye istediğini alır veya kuruş altı farkı fonda bırakır", () => {
+    fc.assert(
+      fc.property(navArb, unitsArb, fc.integer({ min: 1, max: 1000 }), amountArb, fc.boolean(), (nav, U, share, requested, full) => {
+        const memberUnits = U.times(share).div(1000).toDecimalPlaces(18, D.ROUND_FLOOR);
+        if (memberUnits.lte(0)) return true;
+        let r: { units: Dec; amount: Dec };
+        try {
+          r = redemptionFor(full ? "tam" : "kismi", nav, U, memberUnits, full ? null : requested);
+        } catch {
+          // Reddedilen durumlar: istenen tutar üyenin değerini aşıyor veya pay bir kuruştan az.
+          const value = memberUnits.times(nav).div(U);
+          return full ? value.lt("0.01") : requested.times(U).div(nav).toDecimalPlaces(18, D.ROUND_CEIL).gt(memberUnits);
+        }
+        if (r.units.gt(memberUnits) || r.amount.decimalPlaces() > 2) return false;
+        // Üyeye ödenen, itfa edilen birimlerin değerini aşmaz.
+        if (r.amount.gt(r.units.times(nav).div(U))) return false;
+        if (full) {
+          if (!r.units.eq(memberUnits)) return false;
+          if (r.units.times(nav).div(U).minus(r.amount).gte("0.01")) return false;
+        } else if (!r.amount.eq(requested)) return false;
+        const uAfter = U.minus(r.units);
+        if (uAfter.isZero()) return nav.minus(r.amount).gte(0);
+        return nav.minus(r.amount).div(uAfter).gte(nav.div(U));
+      }),
+      { numRuns: 3000 },
+    );
+  });
+});
 
 describe("birim hesabı (rastgele, saf fonksiyon)", () => {
   it("yeni katkı mevcut üyelerin birim değerini düşürmez, yeni üyeye katkısından fazla değer vermez", () => {

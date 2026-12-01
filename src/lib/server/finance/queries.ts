@@ -124,7 +124,7 @@ export async function readFileForActor(actor: Actor, fileId: string): Promise<{ 
       [fileId],
     );
     if (!row) throw new KafError("bulunamadi", "Dosya bulunamadı.");
-    const publicPurpose = row.purpose === "fiyat_belgesi" || row.purpose === "islem_belgesi";
+    const publicPurpose = row.purpose === "fiyat_belgesi" || row.purpose === "islem_belgesi" || row.purpose === "gider_belgesi";
     const isManager = a.role === "ana_yonetici" || a.role === "yardimci_yonetici";
     if (!publicPurpose && !isManager && row.uploaded_by !== actor.userId && !hasCapability(a, "fon_yonetimi")) throw new YetkiHatasi();
     return row;
