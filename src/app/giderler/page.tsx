@@ -4,6 +4,7 @@ import { hasCapability } from "@/lib/server/authz/roles";
 import { listCustodyAccounts } from "@/lib/server/finance/accounts";
 import { todayIstanbul } from "@/lib/server/finance/dates";
 import { listExpensesAndIncomes } from "@/lib/server/finance/expenses";
+import { listInvestments } from "@/lib/server/finance/investments";
 import { formatTl } from "@/lib/server/finance/money";
 import { openTanimsizList } from "@/lib/server/finance/statements";
 import { currentAuthority, requireActor } from "@/lib/web/auth";
@@ -27,9 +28,10 @@ export default async function ExpensesPage() {
   const authority = await currentAuthority();
   const canRecord = hasCapability(authority, "fon_yonetimi") || hasCapability(authority, "odeme_kontrolu");
   const canVerify = hasCapability(authority, "islem_dogrulama");
-  const [{ expenses, incomes }, accounts, tanimsiz] = await Promise.all([
-    listExpensesAndIncomes(actor), listCustodyAccounts(actor), canRecord ? openTanimsizList(actor) : Promise.resolve([]),
+  const [{ expenses, incomes }, accounts, tanimsiz, investments] = await Promise.all([
+    listExpensesAndIncomes(actor), listCustodyAccounts(actor), canRecord ? openTanimsizList(actor) : Promise.resolve([]), listInvestments(actor),
   ]);
+  const heldInvestments = investments.filter((i) => i.status === "alindi");
   const cashAccounts = accounts.filter((a) => !a.closed_at && a.asset_type === "TRY");
   const today = todayIstanbul();
   return (
@@ -51,6 +53,25 @@ export default async function ExpensesPage() {
               <label>Tarih<input name="date" type="date" required defaultValue={today} max={today} /></label>
               <label>Ödendiği TL hesabı<select name="cashAccountId" required>{cashAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
             </div>
+            {heldInvestments.length > 0 && (
+              <div className="form-satir">
+                <label>
+                  Kapsam
+                  <select name="investmentId">
+                    <option value="">Genel fon gideri</option>
+                    {heldInvestments.map((i) => <option key={i.id} value={i.id}>Yatırım: {i.name}</option>)}
+                  </select>
+                </label>
+                <label>
+                  Yatırım giderinde muhasebe niteliği
+                  <select name="treatment">
+                    <option value="">–</option>
+                    <option value="maliyet">Maliyete ekle (yatırımın değerini artırır)</option>
+                    <option value="gider">Gider yaz</option>
+                  </select>
+                </label>
+              </div>
+            )}
             <label>Açıklama<input name="description" required minLength={3} maxLength={500} /></label>
             <label>Fatura / dekont<input name="evidence" type="file" accept="application/pdf,image/jpeg,image/png" /></label>
           </ActionForm>

@@ -108,6 +108,54 @@ export const AUDIT_ACTION_NAMES: Record<string, string> = {
   fiziki_sayim_onaylandi: "Fiziki sayım onaylandı",
   fiziki_sayim_reddedildi: "Fiziki sayım reddedildi",
   limit_degisikligi_kaydedildi: "İşlem limiti değişikliği kaydedildi (24 saat sonra geçerli)",
+  oylama_acildi: "Oylama açıldı",
+  oy_kullanildi: "Oy kullanıldı",
+  oylama_sonuclandi: "Oylama sonuçlandı",
+  oylama_geri_cekildi: "Oylama geri çekildi",
+  ana_yonetici_degisti: "Ana yönetici değişti (üye oylamasıyla)",
+  gecici_devir_yapildi: "Geçici yönetici devri yapıldı",
+  gecici_devir_bitirildi: "Geçici devir erken bitirildi",
+  duzeltme_talebi_acildi: "Tarihsel düzeltme talebi açıldı",
+  duzeltme_uygulandi: "Tarihsel düzeltme uygulandı",
+  duzeltme_uygulanamadi: "Kabul edilen düzeltme uygulanamadı",
+  yatirim_teklif_edildi: "Yatırım teklif edildi",
+  yatirim_oylama_sonucu: "Yatırım oylaması sonuçlandı",
+  ek_katki_suresi_uzatildi: "Ek katkı süresi uzatıldı",
+  yatirim_iptal_edildi: "Yatırım iptal edildi",
+  ek_katki_bildirildi: "Ek katkı bildirildi",
+  ek_katki_onaylandi: "Ek katkı onaylandı",
+  ek_katki_reddedildi: "Ek katkı reddedildi",
+  ek_katki_geri_alindi: "Ek katkı bildirimi geri alındı",
+  ek_katki_iadesi_girildi: "Ek katkı iadesi girildi",
+  ek_katki_iade_edildi: "Ek katkı iade edildi",
+  ek_katki_iadesi_reddedildi: "Ek katkı iadesi reddedildi",
+  yatirim_alimi_girildi: "Yatırım alımı girildi",
+  yatirim_alindi: "Yatırım alındı (deftere yazıldı)",
+  yatirim_alimi_reddedildi: "Yatırım alımı reddedildi",
+  yatirim_degeri_girildi: "Yatırım değer tespiti girildi",
+  yatirim_degeri_onaylandi: "Yatırım değer tespiti onaylandı",
+  yatirim_degeri_reddedildi: "Yatırım değer tespiti reddedildi",
+  yatirim_satisi_girildi: "Yatırım satışı girildi",
+  yatirim_satildi: "Yatırım satıldı (deftere yazıldı)",
+  yatirim_satisi_reddedildi: "Yatırım satışı reddedildi",
+};
+
+export const PROPOSAL_KIND_NAMES: Record<string, string> = {
+  yatirim: "Yeni yatırım", dagitim: "Kazanç dağıtımı", yonetici_degisikligi: "Ana yönetici değişikliği", kapanis: "Fonun kapatılması",
+  duzeltme: "Tarihsel düzeltme", devir_onayi: "Geçici devirde önemli işlem onayı", diger: "Diğer önemli karar",
+};
+
+export const PROPOSAL_STATUS_NAMES: Record<string, string> = {
+  acik: "Oylamada", kabul: "Kabul edildi", red: "Reddedildi", sonucsuz: "Süre doldu, sonuçsuz", iptal: "Geri çekildi",
+};
+
+export const INVESTMENT_STATUS_NAMES: Record<string, string> = {
+  oylamada: "Üye oylamasında", reddedildi: "Oylamada reddedildi", sonucsuz: "Oylama sonuçsuz kaldı", onaylandi: "Onaylandı, alım bekliyor",
+  alindi: "Elde tutuluyor", satildi: "Satıldı", iptal: "İptal edildi",
+};
+
+export const CORRECTION_STATUS_NAMES: Record<string, string> = {
+  oylamada: "Oylamada (veya kabul edildi, uygulanmayı bekliyor)", reddedildi: "Reddedildi", sonucsuz: "Oylama sonuçsuz kaldı", uygulandi: "Uygulandı", iptal: "Geri çekildi",
 };
 
 export const WITHDRAWAL_STATUS_NAMES: Record<string, string> = {
@@ -130,6 +178,7 @@ export const REVIEW_REASON_NAMES: Record<string, string> = {
 
 export const MATCH_TARGET_NAMES: Record<string, string> = {
   deposit_notice: "Katkı", payout: "Üyeye ödeme", expense: "Gider", income: "Gelir", trade: "Alım-satım", tanimsiz: "Tanımsız giriş",
+  investment_contribution: "Ek katkı", investment_refund: "Ek katkı iadesi", investment_purchase: "Yatırım alımı", investment_disposal: "Yatırım satışı",
 };
 
 export const COUNT_STATUS_NAMES: Record<string, string> = { onay_bekliyor: "İkinci kişinin onayını bekliyor", onaylandi: "Onaylandı", reddedildi: "Reddedildi" };

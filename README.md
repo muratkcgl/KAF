@@ -3,8 +3,8 @@
 KAF üyelerinin ortak birikim ve yatırımlarını takip ettiği web uygulaması (PWA).
 Mimari ve kurallar: "KAF – Mimari ve Tasarım Belgesi (Sürüm 0.1)" ve "KAF Kuralları v1".
 
-> **Durum:** Aşama 3 (finansal yönetim: para çekme ve ayrılma, üyeye ödeme, varlık satış planı, gider/gelir, fiziki altın ve sayım,
-> banka ekstresi içe aktarma ve eşleştirme, işlem limitleri). Aşama 1 ve 2 tamamlandı.
+> **Durum:** Aşama 4 (yatırımlar ve yönetim: üye oylaması, yatırım kayıtları, ek katkı ve alt havuzlar, yatırım giderleri ve satışı,
+> ana yönetici değişikliği, geçici devir, tarihsel düzeltme). Aşama 1, 2 ve 3 tamamlandı.
 > Banka ekstresi, para çekme, fiziki altın, kapanış ve oylama sonraki aşamalarda.
 > Gerçek para ve gerçek veri işlenmez; hesap yapısı hukuki ve mali açıdan değerlendirilmeden canlıya çıkılmaz.
 
@@ -91,6 +91,27 @@ npm run db:migrate        # DATABASE_OWNER_URL ile
 npm run db:bootstrap-admin -- --email ad@ornek.com --name "Ad Soyad"   # ilk ana yönetici (bir kez)
 npm run dev
 ```
+
+## Yatırımlar ve yönetim (Aşama 4)
+
+- **Oylama:** her üyenin bir oyu vardır (birim sayısından bağımsız). Oy listesi teklif açılınca belirlenir; sonradan katılan o
+  oylamada oy kullanmaz, ayrılığı onaylanan üye listeden çıkar. Kabul için listedeki herkes oy verir ve en az 2/3'ü evet der; süre
+  (şimdilik 14 gün, 3 günde bir hatırlatma) dolunca herkes oy vermediyse oylama sonuçsuz kapanır. Oy değiştirilemez; oylama sürerken
+  kimin oy verdiği, bitince ne oy verdiği görünür. Kural veritabanında da denetlenir (kural sağlanmadan "kabul" yazılamaz).
+- **Ana yönetici değişikliği:** her aktif üye teklif edebilir; 2/3 kabulle otomatik uygulanır. Veritabanı oylamasız atamayı reddeder.
+- **Geçici devir (Karar 17):** ana yönetici, en fazla 90 günlüğüne bir yardımcı yöneticiye devreder; bu sürede ana yöneticinin yönetim
+  yetkileri askıdadır, süre bitince kendiliğinden geri döner. Devralanın çift onaylı işlem onayları, rol, görev yetkisi ve limit
+  değişiklikleri üyelerin salt çoğunluk onayını ister (tek kullanımlık; veritabanı da zorunlu kılar).
+- **Tarihsel düzeltme:** kesinleşmiş döneme ait hata, dengeli defter satırları ve gerekirse birim düzeltmesiyle teklif edilir; 2/3 kabulde
+  onay gününün kaydı olarak yazılır. Geçmiş NAV'lar ve verilmiş birimler değişmez.
+- **Yatırımlar:** her yatırım üye oylamasıyla kabul edilmeden alınamaz (veritabanı da denetler). Alım, değer tespiti ve satış çift
+  onaylıdır. Ortak modelde bütün üyeler birimleri oranında ortaktır. Ek katkı modelinde (Karar 14) fon payını koyar, kalan için gönüllü
+  ek katkı toplanır; alımda alt havuz birimleri yazılır (1 birim = 1 TL). Üyelerin hakkı ayrı bir yükümlülük hesabında tutulur:
+  hak = payı × (defter değeri − fonun yaptığı masraflar), 8. ondalıkta aşağı yuvarlanır. Katkı yapmayan borçlanmaz, KAF birimleri
+  sulanmaz, fonun NAV'ına yalnızca fonun payı girer. Yetersiz katkıda süre uzatılır, yatırım küçültülür veya iptal edilir; iptalde
+  katkılar çift onaylı iadeyle geri ödenir. Satışta gelir ortak fona döner; ek katkı sahiplerinin payı satış gününün resmi NAV'ıyla
+  KAF birimine dönüşür (önerilen seçenek, kullanıcı kararı bekleniyor). Yatırım giderleri Giderler ekranından "maliyete ekle" veya
+  "gider yaz" olarak girilir.
 
 ## Testler
 

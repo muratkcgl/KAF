@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { audit } from "../audit";
 import { requireStepUp } from "../auth/session";
-import { hasCapability, requireActiveMember, requireCapability } from "../authz/roles";
+import { hasCapability, requireActiveMember } from "../authz/roles";
 import { now } from "../clock";
 import { many, maybeOne, one, withDb, withTx, type Db } from "../db";
 import { KafError, YetkiHatasi } from "../errors";
@@ -331,4 +331,3 @@ export async function proposalVotes(actor: Actor, proposalId: string) {
   });
 }
 
-export { requireCapability };

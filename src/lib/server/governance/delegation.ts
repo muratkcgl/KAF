@@ -167,3 +167,31 @@ export async function requestConsent(actor: Actor, rawKey: string, rawTitle: str
     return openProposal(db, { kind: "devir_onayi", title, body, openedBy: actor.userId, consentKey: key });
   });
 }
+
+/** Devralan yöneticinin üye onayına sunabileceği, onay bekleyen çift onaylı işlemler. */
+export async function pendingDoubleApprovals(actor: Actor): Promise<{ subject_type: string; id: string; label: string; consent: string | null }[]> {
+  return withDb(async (db) => {
+    const a = await loadAuthority(db, actor.memberId);
+    if (!a?.delegate) return [];
+    return many(
+      db,
+      `with items as (
+         select 'expense' as subject_type, id, 'Gider: ' || description || ' (' || amount::numeric(20,2) || ' TL)' as label from expenses where status = 'onay_bekliyor'
+         union all select 'income', id, 'Gelir: ' || description || ' (' || amount::numeric(20,2) || ' TL)' from incomes where status = 'onay_bekliyor'
+         union all select 'trade', id, 'Alım-satım: ' || side || ' ' || gross_amount::numeric(20,2) || ' TL' from trades where status = 'onay_bekliyor'
+         union all select 'payout', id, 'Üyeye ödeme: ' || amount::numeric(20,2) || ' TL' from payouts where status = 'onay_bekliyor'
+         union all select 'price', id, 'Fiyat: ' || asset_type || ' ' || value from prices where status = 'onay_bekliyor'
+         union all select 'physical_rate', id, 'Fiziki altın kesinti oranı' from physical_gold_rates where status = 'onay_bekliyor'
+         union all select 'physical_count', id, 'Fiziki sayım ' || count_date from physical_counts where status = 'onay_bekliyor'
+         union all select 'investment_purchase', p.id, 'Yatırım alımı: ' || i.name || ' (' || p.cost::numeric(20,2) || ' TL)' from investment_purchases p join investments i on i.id = p.investment_id where p.status = 'onay_bekliyor'
+         union all select 'investment_valuation', v.id, 'Değer tespiti: ' || i.name || ' (' || v.value::numeric(20,2) || ' TL)' from investment_valuations v join investments i on i.id = v.investment_id where v.status = 'onay_bekliyor'
+         union all select 'investment_disposal', d.id, 'Yatırım satışı: ' || i.name || ' (' || d.proceeds::numeric(20,2) || ' TL)' from investment_disposals d join investments i on i.id = d.investment_id where d.status = 'onay_bekliyor'
+         union all select 'investment_contribution', c.id, 'Ek katkı: ' || i.name || ' (' || c.amount::numeric(20,2) || ' TL)' from investment_contributions c join investments i on i.id = c.investment_id where c.status = 'onay_bekliyor'
+         union all select 'investment_refund', r.id, 'Ek katkı iadesi (' || r.amount::numeric(20,2) || ' TL)' from investment_refunds r where r.status = 'onay_bekliyor'
+       )
+       select x.subject_type, x.id, x.label,
+              (select p.status from proposals p where p.kind = 'devir_onayi' and p.consent_key = 'onay:' || x.subject_type || ':' || x.id order by p.opened_at desc limit 1) as consent
+         from items x order by x.label`,
+    );
+  });
+}

@@ -43,12 +43,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <Link href="/cekim">Para çekme</Link>
                 <Link href="/alim-satim">Alım-satım</Link>
                 <Link href="/giderler">Giderler</Link>
+                <Link href="/yatirimlar">Yatırımlar</Link>
+                <Link href="/oylama">Oylama</Link>
+                <Link href="/duzeltmeler">Düzeltmeler</Link>
                 <Link href="/ekstre">Ekstre</Link>
                 <Link href="/fiziki-altin">Fiziki altın</Link>
                 <Link href="/limitler">Limitler</Link>
                 <Link href="/fiyatlar">Fiyatlar</Link>
                 <Link href="/hesaplar">Hesaplar</Link>
                 <Link href="/uyeler">Üyeler</Link>
+                <Link href="/devir">Geçici devir</Link>
                 {hasCapability(authority, "uye_yonetimi") && <Link href="/yonetim/davetler">Davetler</Link>}
                 {hasCapability(authority, "uye_yonetimi") && <Link href="/yonetim/basvurular">Başvurular</Link>}
                 {hasCapability(authority, "denetim_kaydi") && <Link href="/yonetim/denetim">Denetim kaydı</Link>}
