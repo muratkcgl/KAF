@@ -40,7 +40,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 <Link href="/">Ana sayfa</Link>
                 <Link href="/fon">Fon</Link>
                 <Link href="/para-yatirma">Para yatırma</Link>
+                <Link href="/cekim">Para çekme</Link>
                 <Link href="/alim-satim">Alım-satım</Link>
+                <Link href="/giderler">Giderler</Link>
+                <Link href="/ekstre">Ekstre</Link>
+                <Link href="/fiziki-altin">Fiziki altın</Link>
+                <Link href="/limitler">Limitler</Link>
                 <Link href="/fiyatlar">Fiyatlar</Link>
                 <Link href="/hesaplar">Hesaplar</Link>
                 <Link href="/uyeler">Üyeler</Link>

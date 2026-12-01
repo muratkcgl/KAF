@@ -6,6 +6,7 @@ import { listCustodyAccounts } from "@/lib/server/finance/accounts";
 import { todayIstanbul } from "@/lib/server/finance/dates";
 import { contributionLimitHistory, listDeposits } from "@/lib/server/finance/deposits";
 import { formatTl } from "@/lib/server/finance/money";
+import { openTanimsizList } from "@/lib/server/finance/statements";
 import { currentAuthority, requireActor } from "@/lib/web/auth";
 import { DEPOSIT_STATUS_NAMES, formatDateTime, formatQty } from "@/lib/web/format";
 import {
@@ -19,7 +20,9 @@ export default async function DepositsPage() {
   const authority = await currentAuthority();
   const canCheck = hasCapability(authority, "odeme_kontrolu");
   const canUnitize = canCheck || hasCapability(authority, "fon_yonetimi");
-  const [accounts, all, limits] = await Promise.all([listCustodyAccounts(actor), listDeposits(actor), contributionLimitHistory(actor)]);
+  const [accounts, all, limits, tanimsiz] = await Promise.all([
+    listCustodyAccounts(actor), listDeposits(actor), contributionLimitHistory(actor), canCheck ? openTanimsizList(actor) : Promise.resolve([]),
+  ]);
   const minNow = limits[0]?.min_amount ?? null;
   const isAdmin = hasCapability(authority, "fon_yonetimi");
   const tryAccounts = accounts.filter((a) => a.asset_type === "TRY" && !a.closed_at);
@@ -92,6 +95,18 @@ export default async function DepositsPage() {
                         <label>Valör<input name="valueDate" type="date" required defaultValue={d.declared_date} max={today} /></label>
                         <label>Tutar<input name="actualAmount" inputMode="decimal" required defaultValue={formatTl(d.declared_amount).replace(/\./g, "")} /></label>
                         <label>Banka ref.<input name="bankReference" maxLength={120} /></label>
+                        {tanimsiz.some((l) => l.custody_account_id === d.custody_account_id) && (
+                          <label>
+                            Ekstredeki satır
+                            <select name="statementLineId" defaultValue="">
+                              <option value="">Otomatik (aynı gün ve tutarda tek satır varsa)</option>
+                              {tanimsiz.filter((l) => l.custody_account_id === d.custody_account_id).map((l) => (
+                                <option key={l.id} value={l.id}>{l.value_date} · {formatTl(l.amount)} TL · {l.description}</option>
+                              ))}
+                              <option value="yok">Hiçbiri (bu para ekstrede başka satırda)</option>
+                            </select>
+                          </label>
+                        )}
                       </ActionForm>
                     </td>
                     <td>

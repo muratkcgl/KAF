@@ -232,6 +232,8 @@ export interface TradeListRow {
   created_at: Date;
   decided_by_name: string | null;
   decision_reason: string | null;
+  physical_type_name: string | null;
+  physical_unit: string | null;
 }
 
 /** Bütün üyeler alım-satımları görür (şeffaflık). */
@@ -242,9 +244,9 @@ export async function listTrades(actor: Actor): Promise<TradeListRow[]> {
       db,
       `select t.id, t.side, a.name as asset_account, a.asset_type, c.name as cash_account, t.quantity::text, t.gross_amount::text, t.fee_amount::text,
               t.value_date, t.note, t.evidence_file_id, t.status, t.created_by, u.full_name as created_by_name, t.created_at,
-              du.full_name as decided_by_name, ap.reason as decision_reason
+              du.full_name as decided_by_name, ap.reason as decision_reason, pt.name as physical_type_name, pt.unit as physical_unit
          from trades t join custody_accounts a on a.id = t.asset_custody_account_id join custody_accounts c on c.id = t.cash_custody_account_id
-         join users u on u.id = t.created_by
+         join users u on u.id = t.created_by left join physical_gold_types pt on pt.id = t.physical_gold_type_id
          left join approvals ap on ap.subject_type = 'trade' and ap.subject_id = t.id
          left join users du on du.id = ap.approver_id
         order by t.created_at desc limit 300`,

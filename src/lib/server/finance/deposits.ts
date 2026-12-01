@@ -335,6 +335,7 @@ export interface DepositRow {
   reference_code: string;
   member_name: string;
   member_id: string;
+  custody_account_id: string;
   account_name: string;
   declared_amount: string;
   declared_date: string;
@@ -350,7 +351,7 @@ export interface DepositRow {
 }
 
 const DEPOSIT_SELECT = `
-  select d.id, d.reference_code, u.full_name as member_name, d.member_id, c.name as account_name, d.declared_amount::text, d.declared_date,
+  select d.id, d.reference_code, u.full_name as member_name, d.member_id, d.custody_account_id, c.name as account_name, d.declared_amount::text, d.declared_date,
          d.note, d.receipt_file_id, d.status, d.created_at, dc.value_date, dc.actual_amount::text, du.full_name as decided_by_name,
          dc.reason as decision_reason, ul.units::text
     from deposit_notices d

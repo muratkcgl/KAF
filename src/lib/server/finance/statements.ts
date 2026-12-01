@@ -2,10 +2,10 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { audit } from "../audit";
 import { requireStepUp } from "../auth/session";
-import { requireActiveMember, requireCapability } from "../authz/roles";
+import { hasCapability, requireActiveMember, requireCapability } from "../authz/roles";
 import { now } from "../clock";
 import { many, maybeOne, one, withDb, withTx, type Db } from "../db";
-import { KafError } from "../errors";
+import { KafError, YetkiHatasi } from "../errors";
 import type { Actor } from "../actor";
 import { addDays, todayIstanbul } from "./dates";
 import { notifyHolders } from "./deposits";
@@ -524,9 +524,15 @@ const LINE_SELECT = `
     left join statement_matches m on m.statement_line_id = l.id and m.target_type <> 'tanimsiz'
     left join review_items r on r.statement_line_id = l.id and r.resolved_at is null`;
 
+/** Ekstre satırları karşı tarafların adlarını içerir: yalnızca yöneticiler ve ekstre inceleme yetkilisi görür. */
+async function requireStatementViewer(db: Db, actor: Actor) {
+  const a = await requireActiveMember(db, actor);
+  if (a.role === "uye" && !hasCapability(a, "ekstre_inceleme")) throw new YetkiHatasi();
+}
+
 export async function statementLines(actor: Actor, statementId: string): Promise<StatementLineRow[]> {
   return withDb(async (db) => {
-    await requireActiveMember(db, actor);
+    await requireStatementViewer(db, actor);
     return many<StatementLineRow>(db, `${LINE_SELECT} where l.statement_id = $1 order by l.line_no`, [statementId]);
   });
 }
@@ -534,7 +540,7 @@ export async function statementLines(actor: Actor, statementId: string): Promise
 /** İnceleme kuyruğu: açık maddeler (eski tarih önce). */
 export async function reviewQueue(actor: Actor): Promise<StatementLineRow[]> {
   return withDb(async (db) => {
-    await requireActiveMember(db, actor);
+    await requireStatementViewer(db, actor);
     return many<StatementLineRow>(db, `${LINE_SELECT} where r.id is not null order by l.value_date, l.line_no`);
   });
 }
@@ -545,5 +551,21 @@ export async function manualCandidates(actor: Actor, lineId: string): Promise<Ca
     await requireCapability(db, actor, "ekstre_inceleme");
     const l = await maybeOne<LineRow>(db, "select id, custody_account_id, value_date, amount::text, description from statement_lines where id = $1", [lineId]);
     return l ? candidatesFor(db, l) : [];
+  });
+}
+
+/** Bağlanmayı bekleyen tanımsız girişler (katkı onayı ve gelir formlarındaki seçim için). */
+export async function openTanimsizList(actor: Actor) {
+  return withDb(async (db) => {
+    await requireStatementViewer(db, actor);
+    return many<{ id: string; custody_account_id: string; account_name: string; value_date: string; amount: string; description: string }>(
+      db,
+      `select l.id, l.custody_account_id, c.name as account_name, l.value_date, l.amount::text, l.description
+         from statement_lines l join custody_accounts c on c.id = l.custody_account_id
+        where l.duplicate_of is null
+          and exists (select 1 from statement_matches m where m.statement_line_id = l.id and m.target_type = 'tanimsiz')
+          and not exists (select 1 from statement_matches m where m.statement_line_id = l.id and m.target_type <> 'tanimsiz')
+        order by l.value_date, l.line_no`,
+    );
   });
 }

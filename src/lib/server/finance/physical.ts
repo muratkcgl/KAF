@@ -338,3 +338,16 @@ export async function physicalHoldings(db: Db, custodyAccountId: string) {
   return physicalBalances(db, custodyAccountId, "9999-12-31");
 }
 
+
+/** Fiziki altın hesapları ve tür bazında defter miktarları (sayım formu için). */
+export async function physicalOverview(actor: Actor) {
+  return withDb(async (db) => {
+    await requireActiveMember(db, actor);
+    const accounts = await many<{ id: string; name: string; location: string | null }>(
+      db, "select id, name, location from custody_accounts where asset_type = 'XAU_FIZIKI' and closed_at is null order by name",
+    );
+    const out = [];
+    for (const a of accounts) out.push({ ...a, balances: await physicalBalances(db, a.id, todayIstanbul()) });
+    return out;
+  });
+}

@@ -151,8 +151,10 @@ export async function confirmDepositAction(noticeId: string, _prev: R, form: For
       valueDate: field(form, "valueDate"),
       actualAmount: field(form, "actualAmount"),
       bankReference: field(form, "bankReference"),
+      statementLineId: field(form, "statementLineId") || null,
     });
     revalidatePath("/para-yatirma");
+    revalidatePath("/ekstre");
     revalidatePath("/fon");
     return {
       status: "ok",
@@ -203,6 +205,7 @@ export async function createTradeAction(_prev: R, form: FormData): Promise<R> {
       feeAmount: field(form, "feeAmount"),
       valueDate: field(form, "valueDate"),
       note: field(form, "note"),
+      physicalTypeId: field(form, "physicalTypeId") || null,
       evidence: await fileFromForm(form.get("evidence")),
     });
     revalidatePath("/alim-satim");
