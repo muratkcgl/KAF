@@ -26,12 +26,18 @@ jobs:
       E2E_OWNER_DATABASE_URL: postgres://kaf_owner:owner_dev@localhost:5432/kaf_e2e
       E2E_APP_DATABASE_URL: postgres://kaf_app:app_dev@localhost:5432/kaf_e2e
       NEXT_TELEMETRY_DISABLED: "1"
+      KAF_PG_BIN: /usr/lib/postgresql/17/bin
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+      - name: PostgreSQL 17 istemcisi (yedekleme testi için pg_dump/pg_restore)
+        run: |
+          sudo apt-get install -y postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
       - run: npm ci
       - name: Bağımlılık güvenlik taraması
         run: npm audit --omit=dev --audit-level=high
@@ -49,3 +55,26 @@ jobs:
           name: playwright-sonuclari
           path: test-results/
           retention-days: 7
+
+  image:
+    # Sunucu imajının derlendiğini ve yedekleme/işçi araçlarını içerdiğini doğrular.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t kaf:ci .
+      - name: İmaj içeriği denetimi
+        run: |
+          docker run --rm kaf:ci sh -c '
+            set -e
+            "$KAF_PG_BIN/pg_dump" --version | grep -q " 17\."
+            "$KAF_PG_BIN/pg_restore" --version | grep -q " 17\."
+            restic version
+            test -f assets/fonts/DejaVuSans.ttf
+            test -f db/migrations/0007_yedekleme.sql
+            node_modules/.bin/tsx --version
+            id -u | grep -qx 10001
+          '
+      - name: Compose dosyası denetimi
+        working-directory: deploy
+        run: cp .env.example .env && sed -i 's/=$/=x/' .env && touch yedek-acik-anahtar.pem && docker compose config -q

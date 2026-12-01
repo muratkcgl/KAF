@@ -5,6 +5,7 @@ import { filesDir } from "../config";
 import { decryptBytes, encryptBytes } from "../crypto";
 import { one, type Db } from "../db";
 import { KafError } from "../errors";
+import { clamavTarget, scanBuffer } from "../virus";
 
 export type FilePurpose = "dekont" | "fiyat_belgesi" | "sahiplik_belgesi" | "islem_belgesi" | "ekstre" | "gider_belgesi" | "odeme_belgesi" | "yatirim_belgesi" | "duzeltme_belgesi" | "aylik_rapor";
 export const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -27,8 +28,8 @@ export function sniffMime(buf: Buffer): "application/pdf" | "image/jpeg" | "imag
 }
 
 /**
- * Dosyayı doğrular, şifreleyip web kökü dışındaki dizine rastgele adla yazar ve kaydını oluşturur.
- * Virüs taraması (ClamAV) canlı sunucu kurulumunda (Aşama 6) eklenecek; o zamana kadar "taranmadi".
+ * Dosyayı doğrular, virüs taramasından geçirir (ClamAV ayarlıysa; canlı ve deneme ortamında zorunlu), şifreleyip web kökü
+ * dışındaki dizine rastgele adla yazar ve kaydını oluşturur. Tarama yapılamazsa veya zararlı bulunursa dosya kabul edilmez.
  */
 export async function storeFile(
   db: Db,
@@ -39,6 +40,18 @@ export async function storeFile(
   if (input.data.length > MAX_FILE_BYTES) throw new KafError("dosya", "Dosya en fazla 10 MB olabilir.");
   const mime = input.purpose === "ekstre" ? sniffStatementMime(input.data) : sniffMime(input.data);
   if (!mime) throw new KafError("dosya", input.purpose === "ekstre" ? "Ekstre CSV veya Excel (.xlsx) olmalı." : "Yalnızca PDF, JPG veya PNG yükleyebilirsiniz.");
+  let scan: "taranmadi" | "temiz" = "taranmadi";
+  const target = clamavTarget();
+  if (target) {
+    let r;
+    try {
+      r = await scanBuffer(input.data, target);
+    } catch {
+      throw new KafError("virus_taramasi", "Virüs taraması şu an yapılamıyor; dosya yüklenmedi. Biraz sonra yeniden deneyin.");
+    }
+    if (!r.clean) throw new KafError("zararli_dosya", "Dosyada zararlı yazılım bulundu; dosya yüklenmedi.");
+    scan = "temiz";
+  }
   const key = randomBytes(24).toString("hex");
   const dir = filesDir();
   await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -46,9 +59,9 @@ export async function storeFile(
   const name = input.originalName.replace(/[^\p{L}\p{N} ._-]/gu, "_").slice(0, 200) || "dosya";
   const f = await one<{ id: string }>(
     db,
-    `insert into files (storage_key, sha256, mime_type, size_bytes, original_name, purpose, uploaded_by)
-     values ($1, $2, $3, $4, $5, $6, $7) returning id`,
-    [key, createHash("sha256").update(input.data).digest(), mime, input.data.length, name, input.purpose, userId],
+    `insert into files (storage_key, sha256, mime_type, size_bytes, original_name, purpose, uploaded_by, scan_status)
+     values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
+    [key, createHash("sha256").update(input.data).digest(), mime, input.data.length, name, input.purpose, userId, scan],
   );
   return f.id;
 }

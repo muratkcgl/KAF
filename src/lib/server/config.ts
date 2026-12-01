@@ -28,6 +28,7 @@ export function config(): Config {
   if (["canli", "deneme"].includes(parsed.data.KAF_ENV)) {
     if (!parsed.data.KAF_BASE_URL.startsWith("https://")) throw new Error("Canlı ve deneme ortamında KAF_BASE_URL https:// ile başlamalı");
     if (!parsed.data.KAF_FILES_DIR) throw new Error("Canlı ve deneme ortamında KAF_FILES_DIR tanımlanmalı");
+    if (!process.env.KAF_CLAMAV_HOST) throw new Error("Canlı ve deneme ortamında yüklenen dosyalar virüs taramasından geçmeli: KAF_CLAMAV_HOST tanımlanmalı");
     if (parsed.data.KAF_TRUSTED_PROXY_HOPS < 1) {
       throw new Error("Canlı ve deneme ortamında uygulama ters vekil (Caddy) arkasında çalışmalı: KAF_TRUSTED_PROXY_HOPS=1");
     }

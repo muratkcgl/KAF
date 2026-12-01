@@ -12,7 +12,10 @@ import {
   revokeDeviceAction,
   revokeOtherSessionsAction,
   revokeSessionAction,
+  subscribePushAction,
+  unsubscribePushAction,
 } from "../actions/account";
+import { PushToggle } from "@/components/PushToggle";
 
 export const metadata = { title: "Güvenlik" };
 
@@ -23,6 +26,12 @@ export default async function SecurityPage() {
     <main>
       <h1>Güvenlik</h1>
       <StepUpBox actor={actor} />
+
+      <section className="kart">
+        <h2>Telefon ve tarayıcı bildirimleri</h2>
+        <p className="muted">Önemli bildirimler (onay bekleyen işlem, oylama, aylık rapor, ödeme) bu cihaza anlık bildirim olarak da gelir. E-posta her zaman gönderilir.</p>
+        <PushToggle publicKey={process.env.KAF_VAPID_PUBLIC_KEY ?? null} subscribe={subscribePushAction} unsubscribe={unsubscribePushAction} />
+      </section>
 
       <section className="kart tablo-kap">
         <h2>Açık oturumlar</h2>

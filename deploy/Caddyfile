@@ -1,6 +1,11 @@
-# Deneme ortamı örneği. Canlı ortam için alan adı kuzenatilimfonu.com.tr olacak (Aşama 6).
-deneme.kuzenatilimfonu.com.tr {
+# Alan adı .env dosyasındaki KAF_DOMAIN'den gelir (ör. deneme.kuzenatilimfonu.com.tr veya kuzenatilimfonu.com.tr).
+{$KAF_DOMAIN} {
 	encode gzip
-	header -Server
+	header {
+		-Server
+	}
+	request_body {
+		max_size 12MB
+	}
 	reverse_proxy app:3000
 }

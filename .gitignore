@@ -12,3 +12,5 @@ next-env.d.ts
 e2e/.fixture.json
 e2e/.steps.json
 var/
+*.pem
+backups/

@@ -131,6 +131,53 @@ npm run dev
   sunulan raporla aynı olduğu doğrulanır, onay listesi ve veri özetiyle (SHA-256) PDF arşivlenir, ay kilitlenir. Kapalı aya ait düzeltme
   tarihsel düzeltme süreciyle yapılır. Bu kuralların hepsi veritabanında da denetlenir (göç 0006).
 
+## Güvenlik ve yayın (Aşama 6)
+
+**Yedekleme** (`npm run worker` içinde saatlik; elle: `npm run backup`)
+- Veritabanı tek tutarlı anlık görüntüyle (`pg_dump --snapshot`) alınır ve sunucuda bulunan **açık anahtarla** şifrelenir
+  (AES-256-GCM, anahtarı RSA-4096 OAEP ile sarılı). **Gizli anahtar sunucuda bulunmaz**; yedeği yalnızca o açar.
+- Yüklenen dosyalar zaten şifreli olduğu için olduğu gibi, tekrarsız bir havuza kopyalanır (her saat yalnızca yeni dosyalar).
+- Her yedeğin `manifest.json` dosyası: tablo sayımları, defter özeti, denetim zinciri başı, dosya listesi ve özetleri.
+- Saklama: son 48 saatin her yedeği, 30 günün günlük, 12 haftanın haftalık, 5 yılın aylık yedeği. Onaylı aylık raporlar
+  veritabanında ve dosya havuzunda kalıcıdır (havuzdan dosya silinmez).
+- Her gün 03:30'da `KAF_BACKUP_OFFSITE_CMD` ile uzak kopya (ör. restic ile şifreli). Başarısız yedek ve uzak kopya,
+  ana ve yardımcı yöneticilere uygulama içi bildirim, e-posta ve telefon bildirimi olarak gider.
+- Anahtar çifti bir kez üretilir: `npm run backup:keygen -- <dizin>` (sunucu dışındaki güvenli bir bilgisayarda).
+  `yedek-acik-anahtar.pem` sunucuya konur; `yedek-gizli-anahtar.pem` iki ayrı güvenli yerde (ör. şifreli USB + parola yöneticisi) saklanır.
+
+**Geri yükleme ve aylık geri yükleme testi** (senaryo 20; ayrı test ortamında, gizli anahtarın bulunduğu yerde)
+```bash
+npm run backup:restore -- --yedek son --hedef kaf_restore_aylik --degistir --kaydet
+```
+Yedek yalnızca `kaf_restore_*` / `kaf_geri_*` adlı ayrı bir veritabanına açılır, ardından şu denetimler çalışır:
+şifreli dosya özeti, şifre çözme, göçlerin depoyla aynı olması, tablo sayımları, defter özeti, birim toplamı, denetim zinciri
+(baştan sona yeniden hesaplanır) ve başı, kayıtların dengeli olması, birimlerin üyelere dağılımı, son NAV tutarlılığı,
+silme/değiştirme korumalarının çalıştığı, dosyaların özeti ve açılabilmesi. `--kaydet` sonucu canlıdaki `restore_tests`
+tablosuna yazar (değiştirilemez). Gerçek felakette: yeni sunucuda boş veritabanı, aynı komutla `--hedef kaf_geri_<tarih>`,
+denetimler yeşilse veritabanı adı `kaf` yapılır ve dosyalar `KAF_FILES_DIR`e taşınır.
+
+**Diğerleri**
+- Virüs taraması: yüklenen her dosya ClamAV ile taranır; tarayıcıya ulaşılamazsa dosya kabul edilmez. Deneme ve canlıda zorunlu.
+- E-posta: kuyruk SMTP ile gönderilir (`KAF_SMTP_URL`); hata olursa 2, 4, 8 … dakika arayla 8 kez denenir.
+- Telefon bildirimleri (PWA push): üye Güvenlik sayfasından cihaz başına açar. Kilit ekranında tutar görünmesin diye
+  bildirimde yalnızca başlık yazar. Sunucu yalnızca bilinen bildirim servislerine (Google, Mozilla, Apple, Microsoft) istek atar.
+- İzleme: `/saglik` (oturumsuz, ayrıntısız) 200 veya 503 döner; veritabanı, 2 saatten eski yedek ve gönderilemeyen
+  e-posta sorun sayılır. Uptime Kuma bu adresi dakikada bir yoklar ve haber verir.
+
+**Sunucu kurulumu** (`deploy/`; sağlayıcı ve alan adı seçildikten sonra)
+```bash
+# Sunucuda (Docker kurulu): depo /opt/kaf altına
+cd /opt/kaf/deploy && cp .env.example .env && chmod 600 .env   # değerleri doldurun
+cp ~/yedek-acik-anahtar.pem .                                    # yalnızca AÇIK anahtar
+docker compose up -d db
+docker compose exec -T db psql -U postgres -v owner_pw="'...'" -v app_pw="'...'" -v dbname=kaf -f - < ../db/roles.sql
+docker compose run --rm worker node_modules/.bin/tsx scripts/migrate.ts
+docker compose run --rm worker node_modules/.bin/tsx scripts/bootstrap-admin.ts --email ... --name "..."
+docker compose up -d
+curl https://<alan-adı>/saglik        # {"durum":"ok"} (ilk yedekten sonra)
+```
+Uptime Kuma arayüzü yalnızca SSH tüneliyle açılır: `ssh -L 3001:localhost:3001 sunucu`, sonra `http://localhost:3001`.
+
 ## Testler
 
 ```bash
@@ -148,4 +195,5 @@ Bağlantılar `TEST_SUPERUSER_URL`, `TEST_OWNER_DATABASE_URL`, `TEST_APP_DATABAS
 - `src/lib/server/` – iş kuralları ve veritabanı erişimi (arayüzden bağımsız, testler doğrudan bunları çağırır)
 - `src/app/` – sayfalar ve sunucu eylemleri
 - `tests/` – Vitest; `e2e/` – Playwright
-- `deploy/` – deneme ortamı için Docker Compose + Caddy örneği (sunucu henüz seçilmedi)
+- `deploy/` – sunucu kurulumu: Docker Compose (uygulama, işçi, veritabanı, ClamAV, Caddy, Uptime Kuma)
+- `scripts/` – göç, ilk yönetici, yedek, geri yükleme, anahtar üretimi, arka plan işçisi
