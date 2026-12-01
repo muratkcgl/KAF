@@ -10,7 +10,7 @@ import { storeFile } from "./files";
 import { lockFinance } from "./ledger";
 import { D, parseAmount, toDb, type Dec } from "./money";
 
-export const PRICED_ASSETS = ["USD", "EUR", "XAU_BANKA", "XAU_YATIRIM"] as const;
+export const PRICED_ASSETS = ["USD", "EUR", "XAU_BANKA", "XAU_YATIRIM", "XAU_HAS"] as const;
 
 /** "2026-12-01T17:45" biçimindeki İstanbul saatini ana çevirir. */
 export function parseIstanbulDateTime(s: string): Date {

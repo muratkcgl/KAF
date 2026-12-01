@@ -11,6 +11,7 @@ import type { Actor } from "../actor";
 import { requireOwnershipForInflow } from "./accounts";
 import { dayHasEnded, isIsoDate, todayIstanbul } from "./dates";
 import { storeFile } from "./files";
+import { linkStatementLine, openTanimsizLines, tanimsizLineFor } from "./statements";
 import { ledgerAccountOfCustody, lockFinance, postEntry, systemAccountId } from "./ledger";
 import { D, formatTl, parseAmount, toDb, type Dec } from "./money";
 import { freezeNav } from "./nav";
@@ -157,11 +158,11 @@ export type UnitizeOutcome = { status: "birime_donustu"; units: string; navDate:
  * Onaylanmış katkıyı birime dönüştürür: valör gününün resmi NAV'ı (yoksa hesaplanıp dondurulur),
  * defter kaydı, birim işlemi ve edinim kaydı tek veritabanı işleminde yazılır.
  */
-async function unitizeDeposit(db: Db, noticeId: string, userId: string): Promise<UnitizeOutcome> {
+export async function unitizeDeposit(db: Db, noticeId: string, userId: string): Promise<UnitizeOutcome> {
   await lockFinance(db);
-  const n = await one<{ id: string; member_id: string; member_user_id: string; custody_account_id: string; reference_code: string; value_date: string; amount: string; status: string }>(
+  const n = await one<{ id: string; member_id: string; member_user_id: string; custody_account_id: string; reference_code: string; value_date: string; amount: string; status: string; statement_line_id: string | null }>(
     db,
-    `select d.id, d.member_id, m.user_id as member_user_id, d.custody_account_id, d.reference_code, c.value_date, c.actual_amount::text as amount, d.status
+    `select d.id, d.member_id, m.user_id as member_user_id, d.custody_account_id, d.reference_code, c.value_date, c.actual_amount::text as amount, d.status, c.statement_line_id
        from deposit_notices d join deposit_confirmations c on c.deposit_notice_id = d.id and c.decision = 'onay'
        join members m on m.id = d.member_id where d.id = $1 for update of d`,
     [noticeId],
@@ -180,7 +181,8 @@ async function unitizeDeposit(db: Db, noticeId: string, userId: string): Promise
   }
   const amount = new D(n.amount);
   const { units, remainder } = unitsForContribution(amount, new D(snap.nav), new D(snap.units_outstanding));
-  const cash = await ledgerAccountOfCustody(db, n.custody_account_id);
+  // Para ekstreden "tanımsız giriş" olarak zaten deftere yazıldıysa banka yerine 2001 kapatılır.
+  const debit = n.statement_line_id ? await systemAccountId(db, "2001") : (await ledgerAccountOfCustody(db, n.custody_account_id)).id;
   const entry = await postEntry(db, {
     valueDate: n.value_date,
     kind: "katki",
@@ -189,7 +191,7 @@ async function unitizeDeposit(db: Db, noticeId: string, userId: string): Promise
     sourceId: n.id,
     createdBy: userId,
     lines: [
-      { accountId: cash.id, quantity: amount, tl: amount },
+      { accountId: debit, quantity: amount, tl: amount },
       { accountId: await systemAccountId(db, "3001"), quantity: amount.negated(), tl: amount.negated() },
     ],
   });
@@ -218,10 +220,32 @@ async function unitizeDeposit(db: Db, noticeId: string, userId: string): Promise
   return { status: "birime_donustu", units: units.toFixed(), navDate: n.value_date };
 }
 
+/**
+ * Onaylanan katkı, ekstrede "tanımsız giriş" olarak duran bir satıra bağlanmalı mı?
+ * - Satır seçildiyse: hesap, tutar ve valör tarihi aynı olmalı.
+ * - "yok" seçildiyse: bağlanmaz (aynı tutarda başka biri para göndermiş olabilir).
+ * - Seçilmediyse: aynı gün tek aday varsa ona bağlanır; ±3 gün içinde aday varsa seçim istenir.
+ *   Bu, aynı paranın hem tanımsız giriş hem katkı olarak iki kez sayılmasını önler.
+ */
+async function statementLineForConfirmation(db: Db, custodyAccountId: string, amount: Dec, valueDate: string, chosen: string | null): Promise<string | null> {
+  if (chosen === "yok") return null;
+  if (chosen) {
+    const l = await tanimsizLineFor(db, z.string().uuid("Ekstre satırı geçersiz.").parse(chosen));
+    if (l.custody_account_id !== custodyAccountId || !new D(l.amount).eq(amount) || l.value_date !== valueDate) {
+      throw new KafError("ekstre", "Seçilen ekstre satırının hesabı, tutarı ve valör tarihi onayla aynı olmalı.");
+    }
+    return l.id;
+  }
+  const open = await openTanimsizLines(db, custodyAccountId, amount, valueDate);
+  if (open.length === 0) return null;
+  if (open.length === 1 && open[0]!.value_date === valueDate) return (await tanimsizLineFor(db, open[0]!.id)).id;
+  throw new KafError("ekstre_secimi", "Ekstrede bu tutarda tanımlanmamış gelen para var. Onaylarken bu paranın hangi ekstre satırı olduğunu seçin (ya da hiçbirine ait değilse \"yok\" seçin).");
+}
+
 export async function confirmDeposit(
   actor: Actor,
   noticeId: string,
-  raw: { valueDate: string; actualAmount: string; bankReference?: string },
+  raw: { valueDate: string; actualAmount: string; bankReference?: string; statementLineId?: string | null },
 ): Promise<UnitizeOutcome> {
   if (!isIsoDate(raw.valueDate)) throw new KafError("tarih", "Paranın bankaya geçtiği tarihi girin.");
   if (raw.valueDate > todayIstanbul()) throw new KafError("tarih", "Valör tarihi gelecekte olamaz.");
@@ -244,16 +268,18 @@ export async function confirmDeposit(
     if (amount.lt(min)) {
       throw new KafError("alt_sinir", `Bankaya geçen tutar, bildirim anındaki ${formatTl(min)} TL alt sınırın altında. Birime çevrilemez; gerekçe yazarak reddedin (iade para çekme modülünde yapılır).`);
     }
+    const lineId = await statementLineForConfirmation(db, n.custody_account_id, amount, raw.valueDate, raw.statementLineId ?? null);
     await db.query(
-      `insert into deposit_confirmations (deposit_notice_id, decision, value_date, actual_amount, bank_reference, decided_by, decided_at)
-       values ($1, 'onay', $2, $3, $4, $5, $6)`,
-      [n.id, raw.valueDate, toDb(amount), bankRef || null, actor.userId, now()],
+      `insert into deposit_confirmations (deposit_notice_id, decision, value_date, actual_amount, bank_reference, decided_by, decided_at, statement_line_id)
+       values ($1, 'onay', $2, $3, $4, $5, $6, $7)`,
+      [n.id, raw.valueDate, toDb(amount), bankRef || null, actor.userId, now(), lineId],
     );
+    if (lineId) await linkStatementLine(db, lineId, "deposit_notice", n.id, actor.userId, "Para yatırma bildirimi onaylandı", { consumedTanimsiz: true });
     await db.query("update deposit_notices set status = 'onaylandi' where id = $1", [n.id]);
     await audit(db, {
       actorUserId: actor.userId, actorIp: actor.ip, action: "para_yatirma_onaylandi", entityType: "deposit_notice", entityId: n.id,
       oldValue: { status: "bildirildi", declared_amount: n.declared_amount },
-      newValue: { status: "onaylandi", value_date: raw.valueDate, actual_amount: toDb(amount), bank_reference: bankRef || null },
+      newValue: { status: "onaylandi", value_date: raw.valueDate, actual_amount: toDb(amount), bank_reference: bankRef || null, statement_line_id: lineId },
     });
     await notify(db, n.member_user_id, { kind: "odeme", title: "Ödemeniz onaylandı", body: `${formatTl(amount)} TL, valör ${raw.valueDate}.`, email: true });
     return unitizeDeposit(db, n.id, actor.userId);

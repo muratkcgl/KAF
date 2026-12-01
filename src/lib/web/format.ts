@@ -84,6 +84,8 @@ export const ASSET_NAMES: Record<string, string> = {
   EUR: "Euro",
   XAU_BANKA: "Banka altını (gr)",
   XAU_YATIRIM: "Yatırım hesabı altını (gr)",
+  XAU_FIZIKI: "Fiziki altın (türlere göre)",
+  XAU_HAS: "Has altın alış fiyatı (gr, fiziki altın değerlemesi için)",
 };
 
 export const DEPOSIT_STATUS_NAMES: Record<string, string> = {

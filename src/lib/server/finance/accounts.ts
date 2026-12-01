@@ -51,11 +51,12 @@ export async function createCustodyAccount(
     .object({
       name: z.string().trim().min(2, "Hesap adı en az 2 karakter.").max(120),
       institutionName: z.string(),
-      assetType: z.enum(["TRY", "USD", "EUR", "XAU_BANKA", "XAU_YATIRIM"]),
+      assetType: z.enum(["TRY", "USD", "EUR", "XAU_BANKA", "XAU_YATIRIM", "XAU_FIZIKI"], { message: "Varlık türünü seçin." }),
       accountRef: z.string().trim().max(64).optional(),
       location: z.string().trim().max(200).optional(),
     })
     .parse(raw);
+  if (input.assetType === "XAU_FIZIKI" && !input.location) throw new KafError("konum", "Fiziki altın hesabında altının durduğu yeri yazın (ör. banka kiralık kasası).");
   return withTx(async (db) => {
     await requireCapability(db, actor, "fon_yonetimi");
     await requireStepUp(db, actor);

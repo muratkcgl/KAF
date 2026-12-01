@@ -13,8 +13,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   try {
     const f = await readFileForActor(actor, id);
     const ascii = f.name.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
-    // PDF indirilir; resimler tarayıcıda açılır. Tür, yükleme sırasında içerikten belirlenmiştir.
-    const disposition = f.mime === "application/pdf" ? "attachment" : "inline";
+    // Resimler tarayıcıda açılır; PDF, CSV ve Excel indirilir. Tür, yükleme sırasında içerikten belirlenmiştir.
+    const disposition = f.mime.startsWith("image/") ? "inline" : "attachment";
     return new Response(new Uint8Array(f.data), {
       headers: {
         "Content-Type": f.mime,

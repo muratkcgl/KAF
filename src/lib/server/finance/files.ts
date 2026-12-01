@@ -6,7 +6,16 @@ import { decryptBytes, encryptBytes } from "../crypto";
 import { one, type Db } from "../db";
 import { KafError } from "../errors";
 
-export type FilePurpose = "dekont" | "fiyat_belgesi" | "sahiplik_belgesi" | "islem_belgesi";
+export type FilePurpose = "dekont" | "fiyat_belgesi" | "sahiplik_belgesi" | "islem_belgesi" | "ekstre" | "gider_belgesi" | "odeme_belgesi";
+export const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+/** Ekstre dosyası: Excel (zip imzası) veya ikili veri içermeyen düz metin CSV. */
+export function sniffStatementMime(buf: Buffer): "text/csv" | typeof XLSX_MIME | null {
+  if (buf.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04]))) return XLSX_MIME;
+  const sample = buf.subarray(0, 65536);
+  if (sample.includes(0)) return null;
+  return "text/csv";
+}
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
 /** Dosya türü uzantıya veya tarayıcının bildirdiğine göre değil, içeriğin ilk baytlarına göre belirlenir. */
@@ -28,8 +37,8 @@ export async function storeFile(
 ): Promise<string> {
   if (input.data.length === 0) throw new KafError("dosya", "Dosya boş.");
   if (input.data.length > MAX_FILE_BYTES) throw new KafError("dosya", "Dosya en fazla 10 MB olabilir.");
-  const mime = sniffMime(input.data);
-  if (!mime) throw new KafError("dosya", "Yalnızca PDF, JPG veya PNG yükleyebilirsiniz.");
+  const mime = input.purpose === "ekstre" ? sniffStatementMime(input.data) : sniffMime(input.data);
+  if (!mime) throw new KafError("dosya", input.purpose === "ekstre" ? "Ekstre CSV veya Excel (.xlsx) olmalı." : "Yalnızca PDF, JPG veya PNG yükleyebilirsiniz.");
   const key = randomBytes(24).toString("hex");
   const dir = filesDir();
   await mkdir(dir, { recursive: true, mode: 0o700 });
