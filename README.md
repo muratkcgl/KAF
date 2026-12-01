@@ -46,6 +46,8 @@ Mimari ve kurallar: "KAF – Mimari ve Tasarım Belgesi (Sürüm 0.1)" ve "KAF K
   veya fiyat varken, ya da mutabakat (defter dengesi, birim toplamı, değer toplamı, fiyatlar) tutmazken NAV kesinleşmez.
 - **Çift onay:** altın/döviz alım-satımını ana yönetici girer (dekont zorunlu); "işlem doğrulama" yetkili başka biri onaylayınca
   deftere yazılır. Hesap hiçbir gün eksiye düşemez. Veritabanı onay kaydı olmadan "uygulandı" durumunu reddeder.
+- **Katkı alt sınırı:** her katkı en az 5.000 TL (kurucu karar); ana yönetici gerekçeyle değiştirebilir, geçmiş korunur ve
+  yeni sınır yalnızca sonraki bildirimlere uygulanır.
 - **Para yatırma:** üye bildirim yapar, referans kodu alır, dekont ekler; "ödeme kontrolü" yetkili başka biri bankaya geçen
   tutar ve valörle onaylar. Kimse kendi bildirimini onaylayamaz (veritabanı da reddeder).
 - **Dosyalar:** içeriğe göre tür denetimi (PDF/JPG/PNG, en fazla 10 MB), AES-256-GCM ile şifreli, web kökü dışında; yalnızca

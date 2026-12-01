@@ -25,9 +25,14 @@ test("hesap açılır, para yatırma bildirilir, başka yetkili onaylar, katkı 
   await page.reload();
   await expect(page.getByTestId("bakiye-1001")).toHaveText("0 TL");
 
-  // 2) Ana yönetici (üye olarak) dünkü tarihle 1.500 TL bildirir ve dekont yükler.
+  // 2) Alt sınır 5.000 TL: 1.500 TL reddedilir. Ana yönetici (üye olarak) dünkü tarihle 6.000 TL bildirir ve dekont yükler.
   await page.getByRole("link", { name: "Para yatırma" }).click();
+  await expect(page.getByTestId("alt-sinir")).toContainText("5.000,00 TL");
   await page.getByLabel("Tutar (TL)").fill("1500,00");
+  await page.getByLabel("Gönderim tarihi").fill(yesterdayIstanbul());
+  await page.getByRole("button", { name: "Bildirim oluştur" }).click();
+  await expect(page.locator("p.alert-error")).toContainText("en az 5.000,00 TL");
+  await page.getByLabel("Tutar (TL)").fill("6000,00");
   await page.getByLabel("Gönderim tarihi").fill(yesterdayIstanbul());
   await page.getByLabel(/^Dekont/).setInputFiles({ name: "dekont.png", mimeType: "image/png", buffer: PNG });
   await page.getByRole("button", { name: "Bildirim oluştur" }).click();
@@ -54,7 +59,7 @@ test("hesap açılır, para yatırma bildirilir, başka yetkili onaylar, katkı 
   await stepUp(p2, deputy.secret);
   await p2.getByRole("row", { name: new RegExp(ref) }).getByRole("button", { name: "Onayla" }).click();
   // Onaylanan satır kontrol listesinden düşer; "Bütün katkılar" tablosunda birime dönüşmüş olarak görünür.
-  await expect(p2.getByRole("row", { name: /Ana Yönetici .* 1\.500,00 Birime dönüştü 1,5 Yardımcı Yönetici/ })).toBeVisible();
+  await expect(p2.getByRole("row", { name: /Ana Yönetici .* 6\.000,00 Birime dönüştü 6 Yardımcı Yönetici/ })).toBeVisible();
   await expect(p2.getByText("Bekleyen bildirim yok.")).toBeVisible();
   // Yardımcı yöneticide alım-satım başlatma yetkisi yok (yalnızca ana yönetici).
   await p2.getByRole("link", { name: "Alım-satım" }).click();
@@ -66,14 +71,14 @@ test("hesap açılır, para yatırma bildirilir, başka yetkili onaylar, katkı 
   expect((await anon.request.get(`http://localhost:3100${receiptHref}`)).status()).toBe(401);
   await anon.close();
 
-  // 5) NAV ve üye payı: ilk birim fiyatı 1.000 TL → 1,5 birim, değer 1.500,00 TL.
+  // 5) NAV ve üye payı: ilk birim fiyatı 1.000 TL → 6 birim, değer 6.000,00 TL.
   await page.getByRole("link", { name: "Fon", exact: true }).click();
-  await expect(page.getByTestId("guncel-nav")).toHaveText("1.500,00 TL");
+  await expect(page.getByTestId("guncel-nav")).toHaveText("6.000,00 TL");
   await expect(page.getByTestId("uye-paylari")).toContainText("Ana Yönetici");
-  await expect(page.getByTestId("uye-paylari")).toContainText("1.500,00");
+  await expect(page.getByTestId("uye-paylari")).toContainText("6.000,00");
   await page.getByRole("link", { name: "Ana sayfa" }).click();
-  await expect(page.getByTestId("birimim")).toHaveText("1,5");
-  await expect(page.getByTestId("degerim")).toHaveText("1.500,00 TL");
+  await expect(page.getByTestId("birimim")).toHaveText("6");
+  await expect(page.getByTestId("degerim")).toHaveText("6.000,00 TL");
   await page.getByRole("link", { name: "Para yatırma" }).click();
   await expect(page.getByTestId("bildirimlerim")).toContainText("Birime dönüştü");
 });

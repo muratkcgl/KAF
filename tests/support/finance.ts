@@ -1,7 +1,7 @@
 import { withDb, one, many } from "../../src/lib/server/db";
 import { grantPermission } from "../../src/lib/server/members/admin";
 import { createCustodyAccount } from "../../src/lib/server/finance/accounts";
-import { confirmDeposit, createDepositNotice } from "../../src/lib/server/finance/deposits";
+import { confirmDeposit, createDepositNotice, setMinContribution } from "../../src/lib/server/finance/deposits";
 import { decidePrice, enterValuationPrice } from "../../src/lib/server/finance/prices";
 import { approveTrade, createTrade } from "../../src/lib/server/finance/trades";
 import { addDays, isWeekend, todayIstanbul } from "../../src/lib/server/finance/dates";
@@ -43,7 +43,11 @@ export async function stepUp(p: Person): Promise<Actor> {
   return stepUpNow(p.actor, p.user.secret);
 }
 
-export async function setupFund(memberNames: string[] = ["A Kuzen", "B Kuzen", "C Kuzen"]): Promise<Fund> {
+/**
+ * Test fonu. Katkı alt sınırı varsayılan olarak 0,01 TL'ye çekilir (senaryolar küçük tutarlar da kullanır);
+ * gerçek başlangıç sınırı (5.000 TL) ayrı testte denenir. null verilirse sınıra dokunulmaz.
+ */
+export async function setupFund(memberNames: string[] = ["A Kuzen", "B Kuzen", "C Kuzen"], minContribution: string | null = "0,01"): Promise<Fund> {
   const adminUser = await createMainAdmin();
   const admin = { user: adminUser, actor: (await login(adminUser)).actor };
   const deputyUser = await inviteMember(admin.actor, adminUser.secret, "Yardımcı Yönetici");
@@ -64,6 +68,10 @@ export async function setupFund(memberNames: string[] = ["A Kuzen", "B Kuzen", "
   const goldAccount = await createCustodyAccount(admin.actor, { name: "Fon altın hesabı", institutionName: "Deneme Bankası", assetType: "XAU_BANKA" });
   await stepUp(admin);
   const usdAccount = await createCustodyAccount(admin.actor, { name: "Fon dolar hesabı", institutionName: "Deneme Bankası", assetType: "USD" });
+  if (minContribution) {
+    await stepUp(admin);
+    await setMinContribution(admin.actor, minContribution, "Test senaryoları küçük tutarlar kullanır");
+  }
   return { admin, deputy, members, tryAccount, goldAccount, usdAccount };
 }
 

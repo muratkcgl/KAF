@@ -75,6 +75,7 @@ export const AUDIT_ACTION_NAMES: Record<string, string> = {
   alim_satim_reddedildi: "Alım-satım reddedildi",
   alim_satim_iptal: "Alım-satım iptal edildi",
   nav_kesinlesti: "NAV elle kesinleştirildi",
+  katki_alt_siniri_degisti: "Katkı alt sınırı değişti",
 };
 
 export const ASSET_NAMES: Record<string, string> = {

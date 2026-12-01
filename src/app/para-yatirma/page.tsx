@@ -4,12 +4,12 @@ import { StepUpBox } from "@/components/StepUpBox";
 import { hasCapability } from "@/lib/server/authz/roles";
 import { listCustodyAccounts } from "@/lib/server/finance/accounts";
 import { todayIstanbul } from "@/lib/server/finance/dates";
-import { listDeposits } from "@/lib/server/finance/deposits";
+import { contributionLimitHistory, listDeposits } from "@/lib/server/finance/deposits";
 import { formatTl } from "@/lib/server/finance/money";
 import { currentAuthority, requireActor } from "@/lib/web/auth";
 import { DEPOSIT_STATUS_NAMES, formatDateTime, formatQty } from "@/lib/web/format";
 import {
-  attachReceiptAction, cancelDepositAction, confirmDepositAction, createDepositAction, rejectDepositAction, unitizePendingAction,
+  attachReceiptAction, cancelDepositAction, confirmDepositAction, createDepositAction, rejectDepositAction, setMinContributionAction, unitizePendingAction,
 } from "../actions/finance";
 
 export const metadata = { title: "Para yatırma" };
@@ -19,7 +19,9 @@ export default async function DepositsPage() {
   const authority = await currentAuthority();
   const canCheck = hasCapability(authority, "odeme_kontrolu");
   const canUnitize = canCheck || hasCapability(authority, "fon_yonetimi");
-  const [accounts, all] = await Promise.all([listCustodyAccounts(actor), listDeposits(actor)]);
+  const [accounts, all, limits] = await Promise.all([listCustodyAccounts(actor), listDeposits(actor), contributionLimitHistory(actor)]);
+  const minNow = limits[0]?.min_amount ?? null;
+  const isAdmin = hasCapability(authority, "fon_yonetimi");
   const tryAccounts = accounts.filter((a) => a.asset_type === "TRY" && !a.closed_at);
   const today = todayIstanbul();
   const mine = all.filter((d) => d.member_id === actor.memberId);
@@ -28,7 +30,7 @@ export default async function DepositsPage() {
   return (
     <main>
       <h1>Para yatırma</h1>
-      {canCheck && <StepUpBox actor={actor} />}
+      {(canCheck || isAdmin) && <StepUpBox actor={actor} />}
 
       <section className="kart">
         <h2>Yeni para yatırma bildirimi</h2>
@@ -40,6 +42,7 @@ export default async function DepositsPage() {
               1) Bildirimi oluşturun, size bir referans kodu verilir. 2) Havale/EFT açıklamasına bu kodu yazın. 3) Ödeme kontrol yetkilisi
               banka hareketini görünce onaylar. Katkınız, paranın hesaba geçtiği günün sonunda kesinleşen NAV ile birime dönüşür.
             </p>
+            {minNow && <p data-testid="alt-sinir">Katkı alt sınırı: <strong>{formatTl(minNow)} TL</strong></p>}
             <ActionForm action={createDepositAction} submitLabel="Bildirim oluştur">
               <div className="form-satir">
                 <label>
@@ -113,6 +116,20 @@ export default async function DepositsPage() {
           </p>
           <ul>{waitingUnits.map((d) => <li key={d.id}>{d.member_name}: {formatTl(d.actual_amount!)} TL, valör {d.value_date} ({d.reference_code})</li>)}</ul>
           <ActionForm action={unitizePendingAction} submitLabel="Birime dönüştürmeyi dene" />
+        </section>
+      )}
+
+      {isAdmin && (
+        <section className="kart">
+          <h2>Katkı alt sınırı</h2>
+          <p className="muted">Yeni sınır, değişiklikten sonra oluşturulan bildirimlere uygulanır. Geçmiş sınırlar silinmez.</p>
+          <ul className="kucuk">
+            {limits.map((l) => <li key={String(l.valid_from)}>{formatTl(l.min_amount)} TL · {formatDateTime(l.valid_from)} · {l.set_by_name ?? "Kurucu karar"} · {l.reason}</li>)}
+          </ul>
+          <ActionForm action={setMinContributionAction} submitLabel="Alt sınırı değiştir" className="form-satir">
+            <label>Yeni alt sınır (TL)<input name="amount" inputMode="decimal" required pattern="[0-9]+([.,][0-9]{1,2})?" /></label>
+            <label>Gerekçe<input name="reason" required minLength={3} maxLength={500} /></label>
+          </ActionForm>
         </section>
       )}
 

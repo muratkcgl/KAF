@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { ActionData } from "@/components/ActionForm";
 import { addAccountHolder, createCustodyAccount, endAccountHolder, setHoldingArrangement } from "@/lib/server/finance/accounts";
-import { attachReceipt, cancelDepositNotice, confirmDeposit, createDepositNotice, rejectDeposit, unitizePending } from "@/lib/server/finance/deposits";
+import { attachReceipt, cancelDepositNotice, confirmDeposit, createDepositNotice, rejectDeposit, setMinContribution, unitizePending } from "@/lib/server/finance/deposits";
 import { fileFromForm } from "@/lib/server/finance/files";
 import { addMarketHoliday, decidePrice, enterValuationPrice } from "@/lib/server/finance/prices";
 import { freezeNavFor } from "@/lib/server/finance/queries";
@@ -177,6 +177,14 @@ export async function unitizePendingAction(_prev: R): Promise<R> {
     revalidatePath("/fon");
     const waiting = r.waiting.map((w) => `${w.reference}: ${w.reason}`).join(" · ");
     return { status: "ok", message: `${r.done} katkı birime dönüştü.${waiting ? ` Bekleyenler: ${waiting}` : ""}` };
+  });
+}
+
+export async function setMinContributionAction(_prev: R, form: FormData): Promise<R> {
+  return runAction(async () => {
+    await setMinContribution(await requireActor(), field(form, "amount"), field(form, "reason"));
+    revalidatePath("/para-yatirma");
+    return { status: "ok", message: "Katkı alt sınırı değişti; bundan sonraki bildirimlere uygulanacak." };
   });
 }
 

@@ -12,7 +12,7 @@ import { requireOwnershipForInflow } from "./accounts";
 import { dayHasEnded, isIsoDate, todayIstanbul } from "./dates";
 import { storeFile } from "./files";
 import { ledgerAccountOfCustody, lockFinance, postEntry, systemAccountId } from "./ledger";
-import { D, formatTl, parseAmount, toDb } from "./money";
+import { D, formatTl, parseAmount, toDb, type Dec } from "./money";
 import { freezeNav } from "./nav";
 import { unitsForContribution } from "./units";
 
@@ -37,6 +37,48 @@ export async function notifyHolders(db: Db, permission: PermissionCode, n: { kin
   for (const u of users) if (u.user_id !== exceptUserId) await notify(db, u.user_id, n);
 }
 
+/** Belirli bir anda geçerli katkı alt sınırı. */
+export async function minContributionAt(db: Db, at: Date): Promise<Dec> {
+  const r = await maybeOne<{ m: string }>(
+    db,
+    "select min_amount::text as m from contribution_limits where valid_from <= $1 order by valid_from desc limit 1",
+    [at],
+  );
+  return new D(r?.m ?? "0.01");
+}
+
+export async function currentMinContribution(): Promise<Dec> {
+  return withDb((db) => minContributionAt(db, now()));
+}
+
+export async function contributionLimitHistory(actor: Actor) {
+  return withDb(async (db) => {
+    await requireActiveMember(db, actor);
+    return many<{ min_amount: string; valid_from: Date; set_by_name: string | null; reason: string }>(
+      db,
+      `select l.min_amount::text, l.valid_from, u.full_name as set_by_name, l.reason
+         from contribution_limits l left join users u on u.id = l.set_by order by l.valid_from desc`,
+    );
+  });
+}
+
+/** Ana yönetici alt sınırı değiştirir; yeni sınır bundan sonraki bildirimlere uygulanır. */
+export async function setMinContribution(actor: Actor, rawAmount: string, rawReason: string): Promise<void> {
+  const amount = parseAmount(rawAmount, 2, "Alt sınır");
+  const reason = z.string().trim().min(3, "Gerekçe yazın.").max(500).parse(rawReason);
+  await withTx(async (db) => {
+    await requireCapability(db, actor, "fon_yonetimi");
+    await requireStepUp(db, actor);
+    const at = now();
+    const old = await minContributionAt(db, at);
+    await db.query("insert into contribution_limits (min_amount, valid_from, set_by, reason) values ($1, $2, $3, $4)", [toDb(amount), at, actor.userId, reason]);
+    await audit(db, {
+      actorUserId: actor.userId, actorIp: actor.ip, action: "katki_alt_siniri_degisti", entityType: "contribution_limit", entityId: "min_katki",
+      oldValue: { min_amount: toDb(old) }, newValue: { min_amount: toDb(amount) }, reason,
+    });
+  });
+}
+
 export async function createDepositNotice(
   actor: Actor,
   raw: { custodyAccountId: string; amount: string; date: string; note?: string; receipt?: { data: Buffer; originalName: string } | null },
@@ -50,6 +92,8 @@ export async function createDepositNotice(
     await requireActiveMember(db, actor);
     const m = await one<{ status: string }>(db, "select status from members where id = $1", [actor.memberId]);
     if (m.status !== "aktif") throw new YetkiHatasi("Yalnızca aktif üyeler para yatırma bildirimi yapabilir.");
+    const min = await minContributionAt(db, now());
+    if (amount.lt(min)) throw new KafError("alt_sinir", `Katkı en az ${formatTl(min)} TL olmalı.`);
     const acc = await maybeOne(db, "select 1 from custody_accounts where id = $1 and asset_type = 'TRY' and closed_at is null", [custodyAccountId]);
     if (!acc) throw new KafError("hesap", "Para yatırılabilecek açık bir TL hesabı seçin.");
     const fileId = raw.receipt ? await storeFile(db, actor.userId, { ...raw.receipt, purpose: "dekont" }) : null;
@@ -187,15 +231,19 @@ export async function confirmDeposit(
     await requireCapability(db, actor, "odeme_kontrolu");
     await requireStepUp(db, actor);
     await lockFinance(db);
-    const n = await maybeOne<{ id: string; status: string; member_user_id: string; created_by: string; custody_account_id: string; declared_amount: string }>(
+    const n = await maybeOne<{ id: string; status: string; member_user_id: string; created_by: string; custody_account_id: string; declared_amount: string; created_at: Date }>(
       db,
-      `select d.id, d.status, m.user_id as member_user_id, d.created_by, d.custody_account_id, d.declared_amount::text
+      `select d.id, d.status, m.user_id as member_user_id, d.created_by, d.custody_account_id, d.declared_amount::text, d.created_at
          from deposit_notices d join members m on m.id = d.member_id where d.id = $1 for update of d`,
       [noticeId],
     );
     if (!n || n.status !== "bildirildi") throw new KafError("bulunamadi", "Onay bekleyen bildirim bulunamadı.");
     if (n.member_user_id === actor.userId || n.created_by === actor.userId) throw new KafError("kendi_islemi", "Kendi para yatırma bildiriminizi onaylayamazsınız.");
     await requireOwnershipForInflow(db, n.custody_account_id);
+    const min = await minContributionAt(db, n.created_at);
+    if (amount.lt(min)) {
+      throw new KafError("alt_sinir", `Bankaya geçen tutar, bildirim anındaki ${formatTl(min)} TL alt sınırın altında. Birime çevrilemez; gerekçe yazarak reddedin (iade para çekme modülünde yapılır).`);
+    }
     await db.query(
       `insert into deposit_confirmations (deposit_notice_id, decision, value_date, actual_amount, bank_reference, decided_by, decided_at)
        values ($1, 'onay', $2, $3, $4, $5, $6)`,
