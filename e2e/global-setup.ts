@@ -20,7 +20,7 @@ export default async function globalSetup() {
   const { newTotpSecret } = await import("../src/lib/server/totp");
   const secret = newTotpSecret();
   const admin = { email: "ana.yonetici@ornek.test", password: "Uzun-Ve-Guclu-Sifre-2026", name: "Ana Yönetici", secret };
-  await withTx(async (db) =>
+  const adminIds = await withTx(async (db) =>
     createMemberAccount(db, {
       fullName: admin.name,
       email: admin.email,
@@ -33,7 +33,28 @@ export default async function globalSetup() {
       reason: "E2E kurulumu",
     }),
   );
+  // Çift onay akışları için görev yetkili bir yardımcı yönetici (yetkiyi ana yönetici vermiş sayılır).
+  const deputy = { email: "yardimci@ornek.test", password: "Baska-Uzun-Sifre-2026!", name: "Yardımcı Yönetici", secret: newTotpSecret() };
+  await withTx(async (db) => {
+    const d = await createMemberAccount(db, {
+      fullName: deputy.name,
+      email: deputy.email,
+      phone: null,
+      passwordHash: await hashPassword(deputy.password),
+      totpSecret: deputy.secret,
+      totpStep: 0,
+      role: "yardimci_yonetici",
+      createdBy: adminIds.userId,
+      reason: "E2E kurulumu",
+    });
+    for (const code of ["odeme_kontrolu", "islem_dogrulama", "manuel_fiyat_girisi"]) {
+      await db.query(
+        "insert into member_permissions (member_id, permission_code, granted_by, reason) values ($1, $2, $3, 'E2E kurulumu')",
+        [d.memberId, code, adminIds.userId],
+      );
+    }
+  });
   await closePool();
-  writeFileSync(FIXTURE_FILE, JSON.stringify({ admin }));
+  writeFileSync(FIXTURE_FILE, JSON.stringify({ admin, deputy }));
   writeFileSync(path.join(process.cwd(), "e2e", ".steps.json"), "{}");
 }

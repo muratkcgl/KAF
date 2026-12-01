@@ -14,6 +14,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   serverExternalPackages: ["@node-rs/argon2", "pg"],
+  // Dekont ve belge yüklemeleri: dosya sınırı 10 MB (sunucu da ayrıca denetler), form alanları için pay bırakıldı.
+  experimental: { serverActions: { bodySizeLimit: "11mb" } },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },

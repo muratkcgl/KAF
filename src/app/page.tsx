@@ -4,18 +4,25 @@ import { ROLE_NAMES } from "@/lib/server/authz/roles";
 import { myLoginHistory } from "@/lib/server/auth/session";
 import { fundOverview, getMe, myNotifications } from "@/lib/server/members/queries";
 import { requireActor } from "@/lib/web/auth";
-import { formatDate, formatDateTime, LOGIN_EVENT_NAMES, MEMBER_STATUS_NAMES } from "@/lib/web/format";
+import { fundView } from "@/lib/server/finance/queries";
+import { YetkiHatasi } from "@/lib/server/errors";
+import { formatTl } from "@/lib/server/finance/money";
+import { formatDate, formatDateTime, formatQty, LOGIN_EVENT_NAMES, MEMBER_STATUS_NAMES } from "@/lib/web/format";
 import { markReadAction } from "./actions/account";
 
 export const metadata = { title: "Ana sayfa" };
 
 export default async function Dashboard() {
   const actor = await requireActor();
-  const [me, overview, notifications, history] = await Promise.all([
+  const [me, overview, notifications, history, fund] = await Promise.all([
     getMe(actor),
     fundOverview(actor),
     myNotifications(actor, 10),
     myLoginHistory(actor, 5),
+    fundView(actor).catch((e) => {
+      if (e instanceof YetkiHatasi) return null; // aktif olmayan üye fon bilgisini görmez
+      throw e;
+    }),
   ]);
   const unread = notifications.filter((n) => !n.read_at);
   const lastLogin = history.filter((e) => e.event_type === "totp_dogru" || e.event_type === "kurtarma_kodu_kullanildi")[1];
@@ -51,11 +58,35 @@ export default async function Dashboard() {
             <br />
             <span className="muted">Toplam üye kaydı: {overview.allMembers} · Yönetici: {overview.admins}</span>
           </p>
-          <p className="alert alert-warn">
-            Finansal bilgiler (bakiye, birim, NAV) henüz yok. Bu bölüm Aşama 2&apos;de, defter ve NAV motoru kurulunca gerçek
-            verilerle açılacak.
-          </p>
+          {!fund ? (
+            <p className="muted">Fon bilgileri yalnızca aktif üyelere gösterilir.</p>
+          ) : fund.current ? (
+            <p>
+              Güncel NAV: <strong data-testid="ana-nav">{formatTl(fund.current.valuation.nav)} TL</strong>
+              <br />
+              <span className="muted">Birim fiyatı {formatTl(fund.current.unitPrice, 4)} TL · {fund.today}</span>
+            </p>
+          ) : (
+            <p className="alert alert-warn">
+              Güncel değerleme için {fund.pricingDay} tarihli onaylı fiyat eksik ({fund.missingPrices.join(", ")}). Tahmini değer gösterilmez.
+            </p>
+          )}
+          {fund?.lastOfficial && (
+            <p className="muted">Son resmi NAV ({fund.lastOfficial.nav_date}): {formatTl(fund.lastOfficial.nav)} TL</p>
+          )}
+          <Link href="/fon">Fon ve üye payları →</Link>
         </section>
+
+        {fund && <section className="kart">
+          <h2>Payım</h2>
+          <p>
+            Birim: <strong data-testid="birimim">{formatQty(fund.me.units, 6)}</strong>
+            <br />
+            Değer: <strong data-testid="degerim">{fund.me.value ? `${formatTl(fund.me.value)} TL` : "–"}</strong>
+            {fund.me.share && !fund.me.units.isZero() && <><br /><span className="muted">Fondaki payınız %{formatTl(fund.me.share.times(100), 4)}</span></>}
+          </p>
+          <Link href="/para-yatirma">Para yatır / bildirimlerim →</Link>
+        </section>}
 
         <section className="kart">
           <h2>Güvenlik</h2>

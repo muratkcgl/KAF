@@ -10,7 +10,7 @@ RUN npm run build && npm prune --omit=dev
 FROM node:22-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
-RUN useradd --system --uid 10001 kaf
+RUN useradd --system --uid 10001 kaf && mkdir -p /data/files && chown kaf /data/files && chmod 700 /data/files
 COPY --from=build --chown=kaf /app/package.json /app/next.config.ts ./
 COPY --from=build --chown=kaf /app/node_modules ./node_modules
 COPY --from=build --chown=kaf /app/.next ./.next

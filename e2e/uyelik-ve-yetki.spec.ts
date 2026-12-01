@@ -68,7 +68,7 @@ test("ana yönetici davet oluşturur, davetli hesabını TOTP ile kurar ve giri�
 
   await login(p2, member);
   await expect(p2.getByRole("heading", { level: 1 })).toHaveText(`Merhaba, ${member.name}`);
-  await expect(p2.getByTestId("aktif-uye-sayisi")).toHaveText("2");
+  await expect(p2.getByTestId("aktif-uye-sayisi")).toHaveText("3"); // ana yönetici, yardımcı yönetici (kurulum) ve yeni üye
   await ctx.close();
 
   // Davet kabul edildi olarak görünür ve denetim kaydına düşmüştür.

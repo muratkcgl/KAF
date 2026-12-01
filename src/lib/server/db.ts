@@ -1,7 +1,10 @@
 import pg from "pg";
 import { config } from "./config";
 
-// timestamptz değerleri Date olarak, bigint değerleri string olarak gelir (hassasiyet kaybı olmaz).
+// timestamptz değerleri Date olarak; bigint ve numeric değerleri metin olarak gelir (hassasiyet kaybı olmaz).
+// "date" tipi saat dilimi kaymasını önlemek için metin (YYYY-MM-DD) olarak okunur.
+pg.types.setTypeParser(1082, (v: string) => v);
+
 let pool: pg.Pool | null = null;
 
 export function getPool(): pg.Pool {

@@ -33,3 +33,18 @@ export function decryptSecret(enc: string): string {
   decipher.setAuthTag(raw.subarray(12, 28));
   return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8");
 }
+
+/** Dosya içeriği için AES-256-GCM. Biçim: "KAF1" | iv[12] | tag[16] | şifreli içerik. */
+export function encryptBytes(plain: Buffer): Buffer {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key(), iv);
+  const ct = Buffer.concat([cipher.update(plain), cipher.final()]);
+  return Buffer.concat([Buffer.from("KAF1"), iv, cipher.getAuthTag(), ct]);
+}
+
+export function decryptBytes(enc: Buffer): Buffer {
+  if (enc.subarray(0, 4).toString("latin1") !== "KAF1") throw new Error("Bilinmeyen dosya şifreleme biçimi");
+  const decipher = createDecipheriv("aes-256-gcm", key(), enc.subarray(4, 16));
+  decipher.setAuthTag(enc.subarray(16, 32));
+  return Buffer.concat([decipher.update(enc.subarray(32)), decipher.final()]);
+}

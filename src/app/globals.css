@@ -49,3 +49,6 @@ th { color: var(--muted); font-weight: 600; }
 details summary { cursor: pointer; color: var(--brand); }
 .qr { background: #fff; padding: 8px; border: 1px solid var(--line); border-radius: 8px; width: 240px; height: 240px; }
 pre.json { white-space: pre-wrap; word-break: break-word; font-size: .8rem; margin: 0; }
+.sag { text-align: right; font-variant-numeric: tabular-nums; }
+.kucuk { font-size: .85rem; }
+details > summary { cursor: pointer; color: var(--brand-2); }

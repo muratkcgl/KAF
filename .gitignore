@@ -11,3 +11,4 @@ next-env.d.ts
 !.env.example
 e2e/.fixture.json
 e2e/.steps.json
+var/

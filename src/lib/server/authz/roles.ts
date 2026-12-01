@@ -26,8 +26,9 @@ export type PermissionCode = (typeof PERMISSION_CODES)[number];
  * - uye_yonetimi: davet, başvuru onayı, erişimi askıya alma (yalnızca ana yönetici)
  * - rol_yetki_atama: yardımcı yönetici atama, görev yetkisi verme/geri alma (yalnızca ana yönetici)
  * - denetim_kaydi: denetim kaydını görme (ana ve yardımcı yönetici)
+ * - fon_yonetimi: hesap açma, sahiplik kaydı, alım-satım başlatma, tatil günleri (yalnızca ana yönetici)
  */
-export type Capability = "uye_yonetimi" | "rol_yetki_atama" | "denetim_kaydi" | PermissionCode;
+export type Capability = "uye_yonetimi" | "rol_yetki_atama" | "denetim_kaydi" | "fon_yonetimi" | PermissionCode;
 
 export interface Authority {
   role: Role;
@@ -65,6 +66,7 @@ export function hasCapability(a: Authority | null, cap: Capability): boolean {
   switch (cap) {
     case "uye_yonetimi":
     case "rol_yetki_atama":
+    case "fon_yonetimi":
       return a.role === "ana_yonetici";
     case "denetim_kaydi":
       return a.role === "ana_yonetici" || a.role === "yardimci_yonetici";

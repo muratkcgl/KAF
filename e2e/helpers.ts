@@ -5,7 +5,7 @@ import { generate } from "otplib";
 
 export interface Creds { email: string; password: string; secret: string; name?: string }
 
-export function fixture(): { admin: Creds } {
+export function fixture(): { admin: Creds; deputy: Creds } {
   return JSON.parse(readFileSync(path.join(process.cwd(), "e2e", ".fixture.json"), "utf8"));
 }
 

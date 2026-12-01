@@ -55,4 +55,69 @@ export const AUDIT_ACTION_NAMES: Record<string, string> = {
   erisim_acildi: "Giriş erişimi açıldı",
   kurtarma_kodlari_yenilendi: "Kurtarma kodları yenilendi",
   sifre_degistirildi: "Şifre değiştirildi",
+  kurum_eklendi: "Banka/kurum eklendi",
+  hesap_acildi: "Fon hesabı açıldı",
+  hesap_sahibi_eklendi: "Hesap sahibi eklendi",
+  hesap_sahibi_sonlandirildi: "Hesap sahipliği sona erdi",
+  saklama_duzeni_belirlendi: "Saklama düzeni belirlendi",
+  fiyat_girildi: "Fiyat girildi",
+  fiyat_onaylandi: "Fiyat onaylandı",
+  fiyat_reddedildi: "Fiyat reddedildi",
+  tatil_eklendi: "Piyasa tatili eklendi",
+  para_yatirma_bildirildi: "Para yatırma bildirildi",
+  dekont_yuklendi: "Dekont yüklendi",
+  para_yatirma_iptal: "Para yatırma bildirimi iptal edildi",
+  para_yatirma_onaylandi: "Para yatırma onaylandı",
+  para_yatirma_reddedildi: "Para yatırma reddedildi",
+  birim_ihrac_edildi: "Katkı birime dönüştü",
+  alim_satim_girildi: "Alım-satım girildi",
+  alim_satim_onaylandi: "Alım-satım onaylandı (deftere yazıldı)",
+  alim_satim_reddedildi: "Alım-satım reddedildi",
+  alim_satim_iptal: "Alım-satım iptal edildi",
+  nav_kesinlesti: "NAV elle kesinleştirildi",
 };
+
+export const ASSET_NAMES: Record<string, string> = {
+  TRY: "TL",
+  USD: "ABD doları",
+  EUR: "Euro",
+  XAU_BANKA: "Banka altını (gr)",
+  XAU_YATIRIM: "Yatırım hesabı altını (gr)",
+};
+
+export const DEPOSIT_STATUS_NAMES: Record<string, string> = {
+  bildirildi: "Kontrol bekliyor",
+  onaylandi: "Onaylandı, birime dönüşüm bekliyor",
+  birime_donustu: "Birime dönüştü",
+  reddedildi: "Reddedildi",
+  iptal: "İptal edildi",
+};
+
+export const TRADE_STATUS_NAMES: Record<string, string> = {
+  onay_bekliyor: "İkinci onay bekliyor",
+  uygulandi: "Onaylandı, deftere yazıldı",
+  reddedildi: "Reddedildi",
+  iptal: "İptal edildi",
+};
+
+export const PRICE_STATUS_NAMES: Record<string, string> = {
+  onay_bekliyor: "Onay bekliyor",
+  onaylandi: "Onaylı",
+  reddedildi: "Reddedildi",
+};
+
+export const HOLDER_ROLE_NAMES: Record<string, string> = {
+  asil_sahip: "Asıl sahip",
+  ortak_sahip: "Ortak sahip",
+  yetkili_vekil: "Yetkili / vekil",
+};
+
+/** Miktar gösterimi: gereksiz sıfırlar olmadan, Türkçe ondalık virgülle. */
+export function formatQty(v: string | { toFixed(): string }, maxDp = 6): string {
+  const s = typeof v === "string" ? v : v.toFixed();
+  const [i, f = ""] = s.split(".");
+  const frac = f.slice(0, maxDp).replace(/0+$/, "");
+  const neg = i!.startsWith("-");
+  const digits = neg ? i!.slice(1) : i!;
+  return `${neg ? "-" : ""}${digits.replace(/\B(?=(\d{3})+(?!\d))/g, ".")}${frac ? "," + frac : ""}`;
+}

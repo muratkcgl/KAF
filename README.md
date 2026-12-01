@@ -3,7 +3,8 @@
 KAF üyelerinin ortak birikim ve yatırımlarını takip ettiği web uygulaması (PWA).
 Mimari ve kurallar: "KAF – Mimari ve Tasarım Belgesi (Sürüm 0.1)" ve "KAF Kuralları v1".
 
-> **Durum:** Aşama 1 (giriş, üyelik, yetki). Finansal modüller (defter, NAV, katkı) henüz yok.
+> **Durum:** Aşama 2 (finansal çekirdek: defter, hesaplar, fiyatlar, NAV/birim, para yatırma, çift onaylı alım-satım).
+> Banka ekstresi, para çekme, fiziki altın, kapanış ve oylama sonraki aşamalarda.
 > Gerçek para ve gerçek veri işlenmez; hesap yapısı hukuki ve mali açıdan değerlendirilmeden canlıya çıkılmaz.
 
 ## Teknoloji
@@ -31,6 +32,27 @@ Mimari ve kurallar: "KAF – Mimari ve Tasarım Belgesi (Sürüm 0.1)" ve "KAF K
 - Oturum çerezleri HttpOnly + SameSite=Lax (+ HTTPS'te Secure ve `__Host-` öneki); 30 dk hareketsizlik, en fazla 12 saat.
   Katı CSP (nonce), `X-Frame-Options: DENY`, `no-store`.
 
+## Finansal çekirdek (Aşama 2)
+
+- **Çift taraflı defter:** her kayıt dengede olmalı (veritabanı işlem sonunda denetler); defter satırları ve birim
+  hareketleri değiştirilemez, silinemez. Düzeltme yalnızca ters kayıtla yapılır (Aşama 4).
+- **NAV/birim modeli:** ilk birim fiyatı 1.000 TL. Katkı, paranın hesaba geçtiği günün sonunda kesinleşen resmi NAV
+  (o günün katkıları hariç) ile birime döner: `birim = tutar × toplam birim ÷ NAV`, 18. ondalıkta aşağı yuvarlanır;
+  birime dönüşmeyen çok küçük kalan fonda kalır ve kayda geçer. Üye değeri `NAV × birim ÷ toplam birim`;
+  kuruş gösteriminde "en büyük kalan" yöntemiyle üye değerlerinin toplamı NAV'a tam eşittir.
+- **Fiyatlar:** değerlemede bankanın alış fiyatı. Bir yetkili kaynağı ve ekran görüntüsüyle girer, başka bir yetkili onaylar.
+  Fiyat yoksa tahmin yapılmaz; o günün NAV'ı kesinleşmez, katkı birime dönüşmeyi bekler. Hafta sonu/tatilde son işlem günü.
+- **Kesinleşmiş NAV korunur:** NAV'ı kesinleşmiş bir güne veya öncesine yeni alım-satım yazılamaz; onay bekleyen işlem
+  veya fiyat varken, ya da mutabakat (defter dengesi, birim toplamı, değer toplamı, fiyatlar) tutmazken NAV kesinleşmez.
+- **Çift onay:** altın/döviz alım-satımını ana yönetici girer (dekont zorunlu); "işlem doğrulama" yetkili başka biri onaylayınca
+  deftere yazılır. Hesap hiçbir gün eksiye düşemez. Veritabanı onay kaydı olmadan "uygulandı" durumunu reddeder.
+- **Para yatırma:** üye bildirim yapar, referans kodu alır, dekont ekler; "ödeme kontrolü" yetkili başka biri bankaya geçen
+  tutar ve valörle onaylar. Kimse kendi bildirimini onaylayamaz (veritabanı da reddeder).
+- **Dosyalar:** içeriğe göre tür denetimi (PDF/JPG/PNG, en fazla 10 MB), AES-256-GCM ile şifreli, web kökü dışında; yalnızca
+  `/dosya/<id>` üzerinden yetki denetimiyle açılır. Dekont ve sahiplik belgesini yükleyen kişi ve yöneticiler, fiyat ve işlem
+  belgesini bütün aktif üyeler görür. Virüs taraması canlı sunucu kurulumunda (Aşama 6) eklenecek.
+- **Şeffaflık:** bütün aktif üyeler NAV'ı, üye paylarını, katkıları, işlemleri ve fiyat geçmişini görür.
+
 ## Geliştirme ortamı
 
 ```bash
@@ -46,7 +68,8 @@ npm run dev
 ## Testler
 
 ```bash
-npm test                          # 80 test: veritabanı korumaları, giriş, üyelik, yetkisiz erişim, denetim kaydı
+npm test                          # veritabanı korumaları, giriş, üyelik, yetki, denetim kaydı, finans senaryoları,
+                                  # rastgele "haklar = NAV" testleri (KAF_TEST_SEED ile tohum değiştirilebilir)
 npm run build && npx playwright test --trace off   # tarayıcıda uçtan uca
 ```
 

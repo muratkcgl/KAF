@@ -38,6 +38,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             {actor && (
               <nav aria-label="Ana menü">
                 <Link href="/">Ana sayfa</Link>
+                <Link href="/fon">Fon</Link>
+                <Link href="/para-yatirma">Para yatırma</Link>
+                <Link href="/alim-satim">Alım-satım</Link>
+                <Link href="/fiyatlar">Fiyatlar</Link>
+                <Link href="/hesaplar">Hesaplar</Link>
                 <Link href="/uyeler">Üyeler</Link>
                 {hasCapability(authority, "uye_yonetimi") && <Link href="/yonetim/davetler">Davetler</Link>}
                 {hasCapability(authority, "uye_yonetimi") && <Link href="/yonetim/basvurular">Başvurular</Link>}

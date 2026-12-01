@@ -18,6 +18,9 @@ services:
       KAF_ENCRYPTION_KEY: ${KAF_ENCRYPTION_KEY:?}
       KAF_BASE_URL: https://deneme.kuzenatilimfonu.com.tr
       KAF_TRUSTED_PROXY_HOPS: "1"
+      KAF_FILES_DIR: /data/files
+    volumes:
+      - files:/data/files
   caddy:
     image: caddy:2
     restart: unless-stopped
@@ -29,3 +32,4 @@ services:
 volumes:
   dbdata:
   caddydata:
+  files:
