@@ -128,6 +128,12 @@ async function resolveOpenReview(db: Db, lineId: string, userId: string, resolut
 
 /** Eşleşmeyen gelen parayı defterde 2001'e yazar ve satırı tanımsız olarak işaretler. */
 async function postTanimsiz(db: Db, l: LineRow, userId: string): Promise<void> {
+  // Kapanıştaki veya kapalı aya kayıt yazılamaz: satır yalnızca incelemeye düşer (tarihsel düzeltme veya rapor geri çekme gerekir).
+  const period = await maybeOne<{ status: string }>(db, "select status from periods where month = date_trunc('month', $1::date)::date", [l.value_date]);
+  if (period && period.status !== "acik") {
+    await openReview(db, l.id, "eslesmedi", `Satırın tarihi ${period.status === "kapali" ? "kapanmış" : "kapanıştaki"} bir aya düşüyor; deftere yazılmadı. Tarihsel düzeltme süreciyle (veya rapor geri çekilerek) işlenmeli.`);
+    return;
+  }
   const amount = new D(l.amount);
   const cash = await ledgerAccountOfCustody(db, l.custody_account_id);
   const entry = await postEntry(db, {

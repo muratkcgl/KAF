@@ -1,7 +1,7 @@
 import { maybeOne, many, one, type Db } from "../db";
 import { KafError } from "../errors";
 import { dayHasEnded } from "./dates";
-import { lockFinance } from "./ledger";
+import { lockFinance, requireOpenPeriod } from "./ledger";
 import { D, ZERO, largestRemainder, toDb, type Dec } from "./money";
 import { pricingDayFor, valuationPriceFor } from "./prices";
 import { physicalCountCheck, physicalUnitPrice } from "./physical";
@@ -140,6 +140,14 @@ async function reconciliation(db: Db, v: Valuation): Promise<ReconciliationCheck
   ];
 }
 
+/**
+ * Bir günün mutabakat denetimleri (resmi NAV kuralıyla, o günün katkı/itfaları hariç). Aylık kapanışta "uyarı" da
+ * kapanışı engeller; yalnızca bütün denetimler "geçti" ise dönem kapanır.
+ */
+export async function reconciliationChecks(db: Db, date: string): Promise<ReconciliationCheck[]> {
+  return reconciliation(db, await valuate(db, date, "once"));
+}
+
 async function warnCheck(p: Promise<{ ok: boolean; detail?: string }>): Promise<Pick<ReconciliationCheck, "status" | "detail">> {
   const r = await p;
   return r.ok ? { status: "gecti", detail: r.detail } : { status: "uyari", detail: r.detail };
@@ -175,6 +183,7 @@ export async function freezeNav(db: Db, date: string, userId: string): Promise<N
   await lockFinance(db);
   const existing = await getSnapshot(db, date);
   if (existing) return existing;
+  await requireOpenPeriod(db, date);
   if (!dayHasEnded(date)) throw new KafError("gun_bitmedi", `${date} günü henüz bitmedi; resmi NAV gün sonu fiyatlarıyla, gün bittikten sonra hesaplanır.`);
   const pendingTrades = await one<{ n: number }>(db, "select count(*)::int as n from trades where status = 'onay_bekliyor' and value_date <= $1", [date]);
   if (pendingTrades.n > 0) throw new KafError("bekleyen_islem", `${date} veya öncesine ait onay bekleyen ${pendingTrades.n} alım-satım var. NAV'dan önce onaylanmalı veya reddedilmeli.`);

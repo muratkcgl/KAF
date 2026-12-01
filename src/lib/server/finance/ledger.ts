@@ -69,6 +69,7 @@ export async function postEntry(
       );
     }
   }
+  await requireOpenPeriod(db, e.valueDate);
   const entry = await one<{ id: string; entry_no: string }>(
     db,
     `insert into journal_entries (value_date, kind, description, source_type, source_id, period_month, created_by)
@@ -84,6 +85,22 @@ export async function postEntry(
     );
   }
   return { id: entry.id, entryNo: entry.entry_no };
+}
+
+const PERIOD_STATUS_TEXT: Record<string, string> = { kapanista: "kapanışta (aylık rapor üye onayında)", kapali: "kapandı" };
+
+/**
+ * Kapanıştaki veya kapalı aya kayıt yazılamaz (veritabanı da reddeder). Kullanıcıya anlaşılır mesaj vermek için önceden denetlenir.
+ * Kapalı aya ait bir düzeltme tarihsel düzeltme süreciyle, onay gününe yazılır.
+ */
+export async function requireOpenPeriod(db: Db, date: string): Promise<void> {
+  const p = await maybeOne<{ status: string }>(db, "select status from periods where month = date_trunc('month', $1::date)::date", [date]);
+  if (p && p.status !== "acik") {
+    throw new KafError(
+      "donem_kapali",
+      `${date.slice(0, 7)} dönemi ${PERIOD_STATUS_TEXT[p.status] ?? p.status}; bu tarihe kayıt yazılamaz. Kapanışta olan ay için rapor geri çekilmeli; kapanmış aya ait düzeltme tarihsel düzeltme süreciyle yapılır.`,
+    );
+  }
 }
 
 export type SystemAccountCode =
