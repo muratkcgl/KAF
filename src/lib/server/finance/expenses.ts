@@ -6,12 +6,14 @@ import { now } from "../clock";
 import { many, maybeOne, one, withDb, withTx, type Db } from "../db";
 import { KafError, YetkiHatasi } from "../errors";
 import type { Actor } from "../actor";
+import { consentKeys, requireConsentIfDelegate } from "../governance/delegation";
 import { isIsoDate, todayIstanbul } from "./dates";
 import { notifyHolders } from "./deposits";
 import { storeFile } from "./files";
 import { accountMinBalanceFrom, lastFrozenNavDate, ledgerAccountOfCustody, lockFinance, postEntry, systemAccountId } from "./ledger";
 import { enforceLimit } from "./limits";
 import { D, formatTl, parseAmount, toDb } from "./money";
+import { investmentExpenseLines } from "./investments";
 import { linkStatementLine, tanimsizLineFor } from "./statements";
 
 export const EXPENSE_ACCOUNTS = ["5101", "5102", "5103", "5104", "5199"] as const;
@@ -35,11 +37,17 @@ async function checkNotFrozen(db: Db, iso: string) {
 /** Gider kaydı. Deftere, oluşturan dışında bir "işlem doğrulama" yetkilisi onaylayınca yazılır (çift onay). */
 export async function createExpense(
   actor: Actor,
-  raw: { date: string; amount: string; accountCode: string; cashAccountId: string; description: string; evidence?: { data: Buffer; originalName: string } | null },
+  raw: {
+    date: string; amount: string; accountCode: string; cashAccountId: string; description: string; evidence?: { data: Buffer; originalName: string } | null;
+    /** Yatırıma ait gider: kapsam ve muhasebe niteliği (maliyete ekle / gider yaz). */
+    investmentId?: string | null; treatment?: string | null;
+  },
 ): Promise<string> {
   checkDate(raw.date, "Gider tarihi");
   const amount = parseAmount(raw.amount, 2, "Tutar");
-  const code = z.enum(EXPENSE_ACCOUNTS, { message: "Gider türünü seçin." }).parse(raw.accountCode);
+  const investmentId = raw.investmentId ? z.string().uuid("Yatırımı seçin.").parse(raw.investmentId) : null;
+  const treatment = investmentId ? z.enum(["maliyet", "gider"], { message: "Muhasebe niteliğini seçin (maliyete ekle / gider yaz)." }).parse(raw.treatment ?? "") : null;
+  const code = investmentId ? "5105" : z.enum(EXPENSE_ACCOUNTS, { message: "Gider türünü seçin." }).parse(raw.accountCode);
   const cashAccountId = z.string().uuid("TL hesabını seçin.").parse(raw.cashAccountId);
   const description = z.string().trim().min(3, "Açıklama yazın.").max(500).parse(raw.description);
   return withTx(async (db) => {
@@ -50,14 +58,20 @@ export async function createExpense(
       throw new KafError("hesap", "Açık bir TL hesabı seçin.");
     }
     await enforceLimit(db, "gider", amount);
+    let ledgerAccountId = await systemAccountId(db, code);
+    if (investmentId) {
+      const inv = await maybeOne<{ status: string; ledger_account_id: string }>(db, "select status, ledger_account_id from investments where id = $1", [investmentId]);
+      if (!inv || inv.status !== "alindi") throw new KafError("durum", "Yatırım gideri yalnızca alınmış (elde tutulan) yatırım için girilir.");
+      if (treatment === "maliyet") ledgerAccountId = inv.ledger_account_id;
+    }
     const fileId = raw.evidence ? await storeFile(db, actor.userId, { ...raw.evidence, purpose: "gider_belgesi" }) : null;
     const r = await one<{ id: string }>(
       db,
-      `insert into expenses (expense_date, amount, ledger_account_id, cash_custody_account_id, description, evidence_file_id, created_by, created_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
-      [raw.date, toDb(amount), await systemAccountId(db, code), cashAccountId, description, fileId, actor.userId, now()],
+      `insert into expenses (expense_date, amount, ledger_account_id, cash_custody_account_id, description, evidence_file_id, created_by, created_at, investment_id, treatment)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
+      [raw.date, toDb(amount), ledgerAccountId, cashAccountId, description, fileId, actor.userId, now(), investmentId, treatment],
     );
-    await audit(db, { actorUserId: actor.userId, actorIp: actor.ip, action: "gider_girildi", entityType: "expense", entityId: r.id, newValue: { amount: toDb(amount), account: code, date: raw.date, description } });
+    await audit(db, { actorUserId: actor.userId, actorIp: actor.ip, action: "gider_girildi", entityType: "expense", entityId: r.id, newValue: { amount: toDb(amount), account: code, date: raw.date, description, investment_id: investmentId, treatment } });
     await notifyHolders(db, "islem_dogrulama", { kind: "gider", title: "Onay bekleyen gider", body: `${formatTl(amount)} TL: ${description}` }, actor.userId);
     return r.id;
   });
@@ -69,9 +83,9 @@ export async function decideExpense(actor: Actor, id: string, decision: "onay" |
     await requireCapability(db, actor, "islem_dogrulama");
     if (decision === "onay") await requireStepUp(db, actor);
     await lockFinance(db);
-    const e = await maybeOne<{ id: string; expense_date: string; amount: string; ledger_account_id: string; cash_custody_account_id: string; description: string; created_by: string }>(
+    const e = await maybeOne<{ id: string; expense_date: string; amount: string; ledger_account_id: string; cash_custody_account_id: string; description: string; created_by: string; investment_id: string | null; treatment: "maliyet" | "gider" | null }>(
       db,
-      `select id, expense_date, amount::text, ledger_account_id, cash_custody_account_id, description, created_by from expenses where id = $1 and status = 'onay_bekliyor' for update`,
+      `select id, expense_date, amount::text, ledger_account_id, cash_custody_account_id, description, created_by, investment_id, treatment from expenses where id = $1 and status = 'onay_bekliyor' for update`,
       [id],
     );
     if (!e) throw new KafError("bulunamadi", "Onay bekleyen gider bulunamadı.");
@@ -83,16 +97,19 @@ export async function decideExpense(actor: Actor, id: string, decision: "onay" |
       const cash = await ledgerAccountOfCustody(db, e.cash_custody_account_id);
       const min = await accountMinBalanceFrom(db, cash.id, e.expense_date);
       if (min.lt(amount)) throw new KafError("bakiye", `TL hesabında yeterli bakiye yok (kullanılabilir ${formatTl(min)} TL).`);
+      await requireConsentIfDelegate(db, actor, consentKeys.approval("expense", e.id));
       await db.query(
         "insert into approvals (subject_type, subject_id, subject_created_by, approver_id, decision, decided_at) values ('expense', $1, $2, $3, 'onay', $4)",
         [e.id, e.created_by, actor.userId, now()],
       );
       const entry = await postEntry(db, {
         valueDate: e.expense_date, kind: "gider", description: `Gider: ${e.description}`, sourceType: "expense", sourceId: e.id, createdBy: actor.userId,
-        lines: [
-          { accountId: e.ledger_account_id, quantity: amount, tl: amount },
-          { accountId: cash.id, quantity: amount.negated(), tl: amount.negated() },
-        ],
+        lines: e.investment_id
+          ? await investmentExpenseLines(db, e.investment_id, e.treatment!, amount, cash.id)
+          : [
+              { accountId: e.ledger_account_id, quantity: amount, tl: amount },
+              { accountId: cash.id, quantity: amount.negated(), tl: amount.negated() },
+            ],
       });
       entryId = entry.id;
     } else {
@@ -175,6 +192,7 @@ export async function decideIncome(actor: Actor, id: string, decision: "onay" | 
         ? await systemAccountId(db, "2001")
         : (await ledgerAccountOfCustody(db, i.cash_custody_account_id)).id;
       if (i.statement_line_id) await tanimsizLineFor(db, i.statement_line_id);
+      await requireConsentIfDelegate(db, actor, consentKeys.approval("income", i.id));
       await db.query(
         "insert into approvals (subject_type, subject_id, subject_created_by, approver_id, decision, decided_at) values ('income', $1, $2, $3, 'onay', $4)",
         [i.id, i.created_by, actor.userId, now()],

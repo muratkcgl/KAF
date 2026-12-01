@@ -6,6 +6,7 @@ import { now } from "../clock";
 import { many, maybeOne, one, withDb, withTx, type Db } from "../db";
 import { KafError, YetkiHatasi } from "../errors";
 import type { Actor } from "../actor";
+import { consentKeys, requireConsentIfDelegate } from "../governance/delegation";
 import { addDays, isIsoDate, todayIstanbul } from "./dates";
 import { lastFrozenNavDate, ledgerAccountOfCustody, lockFinance, postEntry, systemAccountId, type LineInput } from "./ledger";
 import { D, ZERO, parseAmount, toDb, type Dec } from "./money";
@@ -117,6 +118,7 @@ export async function decidePhysicalRate(actor: Actor, rateId: string, decision:
       const last = await lastFrozenNavDate(db);
       if (last && r.effective_date <= last) throw new KafError("nav_kesin", "Bu oranın geçerlilik tarihine NAV kesinleşmiş; oran yeniden girilmeli.");
     }
+    if (decision === "onay") await requireConsentIfDelegate(db, actor, consentKeys.approval("physical_rate", r.id));
     await db.query(
       "insert into approvals (subject_type, subject_id, subject_created_by, approver_id, decision, reason, decided_at) values ('physical_rate', $1, $2, $3, $4, $5, $6)",
       [r.id, r.entered_by, actor.userId, decision, reason, now()],
@@ -286,6 +288,7 @@ export async function decidePhysicalCount(actor: Actor, countId: string, decisio
         entryId = e.id;
       }
     }
+    if (decision === "onay") await requireConsentIfDelegate(db, actor, consentKeys.approval("physical_count", c.id));
     await db.query(
       "insert into approvals (subject_type, subject_id, subject_created_by, approver_id, decision, reason, decided_at) values ('physical_count', $1, $2, $3, $4, $5, $6)",
       [c.id, c.counted_by, actor.userId, decision, reason, now()],

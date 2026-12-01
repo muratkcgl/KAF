@@ -135,6 +135,8 @@ export async function createExpenseAction(_prev: R, form: FormData): Promise<R> 
       cashAccountId: field(form, "cashAccountId"),
       description: field(form, "description"),
       evidence: await fileFromForm(form.get("evidence")),
+      investmentId: field(form, "investmentId") || null,
+      treatment: field(form, "treatment") || null,
     });
     revalidatePath("/giderler");
     return { status: "ok", message: "Gider kaydedildi; ikinci onay bekliyor." };

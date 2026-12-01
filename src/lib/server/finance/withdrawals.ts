@@ -7,6 +7,8 @@ import { many, maybeOne, one, withDb, withTx, type Db } from "../db";
 import { KafError, YetkiHatasi } from "../errors";
 import { notify } from "../notify";
 import type { Actor } from "../actor";
+import { consentKeys, requireConsentIfDelegate } from "../governance/delegation";
+import { removeVoterFromOpenProposals } from "../governance/proposals";
 import { dayHasEnded, isIsoDate, todayIstanbul } from "./dates";
 import { notifyHolders } from "./deposits";
 import { storeFile } from "./files";
@@ -59,6 +61,8 @@ async function changeMemberStatus(db: Db, memberId: string, to: "ayriliyor" | "a
     [memberId, m.status, to, now(), userId, reason],
   );
   await db.query("update members set status = $2, left_at = $3 where id = $1", [memberId, to, to === "ayrildi" ? now() : null]);
+  // Ayrılığı onaylanan üye açık oylamaların oy listesinden çıkarılır (Karar 15).
+  if (to !== "aktif") await removeVoterFromOpenProposals(db, memberId, reason, userId);
 }
 
 /** Üye TL tutarı veya "tümü" ile çekim talebi açar (Karar 5). Tam çekim üyelikten ayrılmadır. */
@@ -276,6 +280,7 @@ export async function approvePayout(actor: Actor, payoutId: string): Promise<voi
     const cash = await ledgerAccountOfCustody(db, p.cash_custody_account_id);
     const min = await accountMinBalanceFrom(db, cash.id, p.value_date);
     if (min.lt(amount)) throw new KafError("bakiye", `TL hesabında yeterli bakiye yok (gereken ${formatTl(amount)} TL, kullanılabilir ${formatTl(min)} TL). Önce varlık satışı gerekebilir.`);
+    await requireConsentIfDelegate(db, actor, consentKeys.approval("payout", p.id));
     await db.query(
       "insert into approvals (subject_type, subject_id, subject_created_by, approver_id, decision, decided_at) values ('payout', $1, $2, $3, 'onay', $4)",
       [p.id, p.created_by, actor.userId, now()],

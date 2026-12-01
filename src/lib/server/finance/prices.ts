@@ -5,6 +5,7 @@ import { now } from "../clock";
 import { many, maybeOne, one, withDb, withTx, type Db } from "../db";
 import { KafError } from "../errors";
 import type { Actor } from "../actor";
+import { consentKeys, requireConsentIfDelegate } from "../governance/delegation";
 import { addDays, istanbulDate, isIsoDate, isWeekend, todayIstanbul } from "./dates";
 import { storeFile } from "./files";
 import { lockFinance } from "./ledger";
@@ -72,6 +73,7 @@ export async function decidePrice(actor: Actor, priceId: string, decision: "onay
     );
     if (!p) throw new KafError("bulunamadi", "Onay bekleyen fiyat bulunamadı.");
     if (p.entered_by === actor.userId) throw new KafError("kendi_islemi", "Kendi girdiğiniz fiyatı onaylayamazsınız.");
+    if (decision === "onay") await requireConsentIfDelegate(db, actor, consentKeys.approval("price", p.id));
     await db.query(
       "insert into approvals (subject_type, subject_id, subject_created_by, approver_id, decision, reason, decided_at) values ('price', $1, $2, $3, $4, $5, $6)",
       [p.id, p.entered_by, actor.userId, decision, reason, now()],

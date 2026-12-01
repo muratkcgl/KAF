@@ -6,6 +6,7 @@ import { now } from "../clock";
 import { many, maybeOne, one, withDb, withTx, type Db } from "../db";
 import { KafError } from "../errors";
 import type { Actor } from "../actor";
+import { consentKeys, requireConsentIfDelegate } from "../governance/delegation";
 import { isIsoDate, todayIstanbul } from "./dates";
 import { storeFile } from "./files";
 import { accountMinBalanceFrom, lastFrozenNavDate, ledgerAccountOfCustody, lockFinance, postEntry, systemAccountId, type LineInput } from "./ledger";
@@ -165,6 +166,7 @@ export async function approveTrade(actor: Actor, tradeId: string): Promise<void>
       if (min.lt(quantity)) throw new KafError("bakiye", `Hesapta satılacak kadar varlık yok (gereken ${quantity.toFixed()}, mevcut ${min.toFixed()}).`);
       if (gross.lt(fee)) throw new KafError("tutar", "Masraf işlem tutarından büyük olamaz.");
     }
+    await requireConsentIfDelegate(db, actor, consentKeys.approval("trade", t.id));
     await db.query(
       "insert into approvals (subject_type, subject_id, subject_created_by, approver_id, decision, decided_at) values ('trade', $1, $2, $3, 'onay', $4)",
       [t.id, t.created_by, actor.userId, now()],

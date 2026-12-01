@@ -34,6 +34,10 @@ export interface Authority {
   role: Role;
   memberStatus: string;
   permissions: Set<PermissionCode>;
+  /** Geçici devirle ana yönetici yetkileriyle çalışan yardımcı yönetici (Karar 17). */
+  delegate: boolean;
+  /** Geçici devir süresince ana yöneticinin yönetim yetkileri askıdadır. */
+  suspended: boolean;
 }
 
 export async function loadAuthority(db: Db, memberId: string | null): Promise<Authority | null> {
@@ -46,19 +50,27 @@ export async function loadAuthority(db: Db, memberId: string | null): Promise<Au
     [memberId],
   );
   if (!r) return null;
+  const at = now();
+  const d = await maybeOne<{ delegate_member_id: string }>(
+    db,
+    "select delegate_member_id from admin_delegations where starts_at <= $1 and $1 < ends_at and (revoked_at is null or $1 < revoked_at)",
+    [at],
+  );
+  const delegate = Boolean(d && d.delegate_member_id === memberId && r.role === "yardimci_yonetici");
+  const suspended = Boolean(d && r.role === "ana_yonetici");
   const perms = await many<{ permission_code: PermissionCode }>(
     db,
     `select permission_code from member_permissions
       where member_id = $1 and revoked_at is null and (valid_until is null or valid_until > $2)`,
-    [memberId, now()],
+    [memberId, at],
   );
   const permissions =
-    r.role === "ana_yonetici"
+    (r.role === "ana_yonetici" && !suspended) || delegate
       ? new Set<PermissionCode>(PERMISSION_CODES)
       : r.role === "yardimci_yonetici"
         ? new Set(perms.map((p) => p.permission_code))
         : new Set<PermissionCode>();
-  return { role: r.role, memberStatus: r.status, permissions };
+  return { role: r.role, memberStatus: r.status, permissions, delegate, suspended };
 }
 
 export function hasCapability(a: Authority | null, cap: Capability): boolean {
@@ -67,9 +79,9 @@ export function hasCapability(a: Authority | null, cap: Capability): boolean {
     case "uye_yonetimi":
     case "rol_yetki_atama":
     case "fon_yonetimi":
-      return a.role === "ana_yonetici";
+      return (a.role === "ana_yonetici" && !a.suspended) || a.delegate;
     case "denetim_kaydi":
-      return a.role === "ana_yonetici" || a.role === "yardimci_yonetici";
+      return a.role === "ana_yonetici" || a.role === "yardimci_yonetici" || a.delegate;
     default:
       return a.permissions.has(cap);
   }
