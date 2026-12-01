@@ -29,8 +29,8 @@ import { parseStatement, type ParsedLine } from "./statement-parse";
 /** Eşleşmede valör tarihi için tolerans (gün). */
 export const MATCH_DAYS = 3;
 
-export type MatchTarget = "deposit_notice" | "payout" | "expense" | "income" | "trade";
-const MATCH_TARGETS = ["deposit_notice", "payout", "expense", "income", "trade"] as const;
+export type MatchTarget = (typeof MATCH_TARGETS)[number];
+const MATCH_TARGETS = ["deposit_notice", "payout", "expense", "income", "trade", "investment_contribution", "investment_refund", "investment_purchase", "investment_disposal"] as const;
 
 const REF_RE = /KAF[\s-]?([2-9A-HJKMNP-Z]{4})[\s-]?([2-9A-HJKMNP-Z]{4})/i;
 
@@ -322,9 +322,9 @@ export async function linkStatementLine(
   resolution: string,
   opts: { automatic?: boolean; consumedTanimsiz?: boolean } = {},
 ): Promise<void> {
-  const consumed = opts.consumedTanimsiz ?? (type === "income" || type === "deposit_notice"
-    ? Boolean(await maybeOne(db, `select 1 from ${type === "income" ? "incomes" : "deposit_confirmations"} where statement_line_id = $1`, [lineId]))
-    : false);
+  const consumedIn: Partial<Record<MatchTarget, string>> = { income: "incomes", deposit_notice: "deposit_confirmations", investment_contribution: "investment_contributions" };
+  const table = consumedIn[type];
+  const consumed = opts.consumedTanimsiz ?? (table ? Boolean(await maybeOne(db, `select 1 from ${table} where statement_line_id = $1`, [lineId])) : false);
   const t = await maybeOne<{ journal_entry_id: string | null }>(db, "select journal_entry_id from statement_matches where statement_line_id = $1 and target_type = 'tanimsiz'", [lineId]);
   if (t && !consumed) {
     const l = await one<{ custody_account_id: string; amount: string; value_date: string; description: string }>(
@@ -357,6 +357,10 @@ async function targetDate(db: Db, type: MatchTarget, id: string): Promise<string
     expense: "select expense_date as d from expenses where id = $1",
     income: "select income_date as d from incomes where id = $1",
     trade: "select value_date as d from trades where id = $1",
+    investment_contribution: "select value_date as d from investment_contributions where id = $1",
+    investment_refund: "select value_date as d from investment_refunds where id = $1",
+    investment_purchase: "select value_date as d from investment_purchases where id = $1",
+    investment_disposal: "select sale_date as d from investment_disposals where id = $1",
   };
   return (await maybeOne<{ d: string }>(db, sql[type], [id]))?.d ?? null;
 }
@@ -384,6 +388,10 @@ export async function matchLineManually(actor: Actor, lineId: string, rawType: s
       expense: "select cash_custody_account_id as acc, -amount as amt from expenses where id = $1 and status = 'uygulandi'",
       income: "select cash_custody_account_id as acc, amount as amt from incomes where id = $1 and status = 'uygulandi' and statement_line_id is null",
       trade: "select cash_custody_account_id as acc, case when side = 'satim' then gross_amount - fee_amount else -(gross_amount + fee_amount) end as amt from trades where id = $1 and status = 'uygulandi'",
+      investment_contribution: "select custody_account_id as acc, amount as amt from investment_contributions where id = $1 and status = 'uygulandi' and statement_line_id is null",
+      investment_refund: "select cash_custody_account_id as acc, -amount as amt from investment_refunds where id = $1 and status = 'uygulandi'",
+      investment_purchase: "select cash_custody_account_id as acc, -cost as amt from investment_purchases where id = $1 and status = 'uygulandi'",
+      investment_disposal: "select cash_custody_account_id as acc, proceeds - costs as amt from investment_disposals where id = $1 and status = 'uygulandi'",
     };
     const t = await maybeOne<{ acc: string; amt: string }>(db, sql[type], [targetId]);
     if (!t) throw new KafError("bulunamadi", "Deftere yazılmış uygun kayıt bulunamadı.");

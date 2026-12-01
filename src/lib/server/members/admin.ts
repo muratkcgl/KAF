@@ -8,6 +8,7 @@ import { maybeOne, one, withTx, type Db } from "../db";
 import { KafError, YetkiHatasi } from "../errors";
 import { notify } from "../notify";
 import type { Actor } from "../actor";
+import { consentKeys, requireConsentIfDelegate } from "../governance/delegation";
 
 const reasonSchema = z.string().trim().min(3, "Gerekçe yazın (en az 3 karakter).").max(500);
 
@@ -49,6 +50,7 @@ export async function assignRole(actor: Actor, memberId: string, rawRole: string
     if (t.role === "ana_yonetici") throw new YetkiHatasi("Ana yönetici değişikliği yalnızca üye oylamasıyla yapılabilir.");
     if (t.member_status !== "aktif") throw new KafError("uye_aktif_degil", "Yalnızca aktif üyelere rol verilebilir.");
     if (t.role === role) throw new KafError("ayni_rol", "Üyenin rolü zaten bu.");
+    await requireConsentIfDelegate(db, actor, consentKeys.role(memberId, role));
     const at = now();
     await db.query(
       "update member_roles set valid_to = $2, ended_by = $3, end_reason = $4 where member_id = $1 and valid_to is null",
@@ -108,6 +110,7 @@ export async function grantPermission(
     const t = await loadTarget(db, memberId);
     if (t.user_id === actor.userId) throw new YetkiHatasi("Kendinize yetki veremezsiniz.");
     if (t.role !== "yardimci_yonetici") throw new KafError("rol_uygun_degil", "Görev yetkisi yalnızca yardımcı yöneticiye verilebilir.");
+    await requireConsentIfDelegate(db, actor, consentKeys.grant(memberId, permission));
     const at = now();
     if (raw.validUntil && raw.validUntil.getTime() <= at.getTime()) throw new KafError("tarih", "Bitiş zamanı gelecekte olmalı.");
     // Süresi geçmiş ama kapatılmamış eski kayıt varsa önce kapat.
@@ -149,6 +152,10 @@ export async function revokePermission(actor: Actor, grantId: string, rawReason:
   return withTx(async (db) => {
     await requireCapability(db, actor, "rol_yetki_atama");
     await requireStepUp(db, actor);
+    const pre = await maybeOne<{ member_id: string; permission_code: string }>(
+      db, "select member_id, permission_code from member_permissions where id = $1 and revoked_at is null", [grantId],
+    );
+    if (pre) await requireConsentIfDelegate(db, actor, consentKeys.revoke(pre.member_id, pre.permission_code));
     const g = await maybeOne<{ id: string; member_id: string; permission_code: string; user_id: string }>(
       db,
       `update member_permissions p set revoked_at = $2, revoked_by = $3, revoke_reason = $4

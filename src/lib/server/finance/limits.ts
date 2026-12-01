@@ -6,6 +6,7 @@ import { now } from "../clock";
 import { many, maybeOne, withDb, withTx, type Db } from "../db";
 import { KafError } from "../errors";
 import type { Actor } from "../actor";
+import { consentKeys, requireConsentIfDelegate } from "../governance/delegation";
 import { D, formatTl, parseAmount, toDb, type Dec } from "./money";
 
 /** İşlem başına üst limit türleri (kullanıcı kararı, 2026-12-01). */
@@ -38,6 +39,7 @@ export async function setLimit(actor: Actor, rawType: string, rawAmount: string,
   return withTx(async (db) => {
     await requireCapability(db, actor, "fon_yonetimi");
     await requireStepUp(db, actor);
+    await requireConsentIfDelegate(db, actor, consentKeys.limit(type, amount.toFixed()));
     const at = now();
     const effectiveAt = new Date(at.getTime() + 24 * 3600_000);
     const old = await limitAt(db, type, at);

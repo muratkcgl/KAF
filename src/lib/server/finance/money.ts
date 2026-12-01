@@ -45,6 +45,14 @@ export function parseAmount(raw: string, maxDecimals: number, label = "Tutar"): 
   return v;
 }
 
+/** İşaretli tutar okur (düzeltme satırları için): "-125,50" veya "125,50". Sıfır kabul edilmez. */
+export function parseSignedAmount(raw: string, maxDecimals: number, label = "Tutar"): Dec {
+  const t = raw.trim();
+  const neg = t.startsWith("-");
+  const v = parseAmount(neg ? t.slice(1) : t, maxDecimals, label);
+  return neg ? v.negated() : v;
+}
+
 /**
  * "En büyük kalan" yöntemi: her değeri dp ondalığa aşağı yuvarlar, kalan en küçük birimleri en
  * büyük kesirli kalana sahip olanlara dağıtır. Sonuçların toplamı, toplamın dp'ye yuvarlanmış

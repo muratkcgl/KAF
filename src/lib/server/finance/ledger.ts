@@ -11,16 +11,18 @@ export async function lockFinance(db: Db): Promise<void> {
   await db.query("select pg_advisory_xact_lock(7270100)");
 }
 
-export type EntryKind = "katki" | "itfa" | "odeme" | "alim" | "satim" | "gider" | "gelir" | "tanimsiz_giris" | "sayim_farki" | "tanimsiz_kapama" | "ters_kayit";
+export type EntryKind =
+  | "katki" | "itfa" | "odeme" | "alim" | "satim" | "gider" | "gelir" | "tanimsiz_giris" | "sayim_farki" | "tanimsiz_kapama" | "ters_kayit"
+  | "duzeltme" | "yatirim" | "ek_katki" | "yatirim_satis";
 
 /**
  * Kesinleşmiş NAV tarihine geriye dönük yazılabilen kayıt türleri:
  * - katki ve itfa: o günün resmi NAV'ı ile birim ihracı/itfası; NAV kaydı bu işlemleri zaten hariç tutar.
- * - odeme, tanimsiz_giris ve tanimsiz_kapama: NAV'ı değiştirmez (varlık ve yükümlülük aynı tutarda değişir).
+ * - odeme, tanimsiz_giris, tanimsiz_kapama ve ek_katki: NAV'ı değiştirmez (varlık ve yükümlülük aynı tutarda değişir).
  * NAV'ı değiştiren diğer kayıtlar (alım-satım, gider, gelir, sayım farkı) kesinleşmiş güne yazılamaz;
  * bunlar Aşama 4'teki tarihsel düzeltme sürecinden geçer (kullanıcı kararı, 2026-12-01).
  */
-export const BACKDATABLE_KINDS: ReadonlySet<EntryKind> = new Set(["katki", "itfa", "odeme", "tanimsiz_giris", "tanimsiz_kapama"]);
+export const BACKDATABLE_KINDS: ReadonlySet<EntryKind> = new Set(["katki", "itfa", "odeme", "tanimsiz_giris", "tanimsiz_kapama", "ek_katki"]);
 
 export interface LineInput {
   accountId: string;
@@ -84,7 +86,8 @@ export async function postEntry(
   return { id: entry.id, entryNo: entry.entry_no };
 }
 
-export type SystemAccountCode = "2001" | "2101" | "3001" | "4001" | "5001" | "5101" | "5102" | "5103" | "5104" | "5199" | "5901";
+export type SystemAccountCode =
+  | "2001" | "2101" | "3001" | "4001" | "4002" | "4003" | "5001" | "5101" | "5102" | "5103" | "5104" | "5105" | "5106" | "5107" | "5199" | "5901";
 
 export async function systemAccountId(db: Db, code: SystemAccountCode): Promise<string> {
   return (await one<{ id: string }>(db, "select id from ledger_accounts where code = $1", [code])).id;

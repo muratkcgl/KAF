@@ -78,7 +78,8 @@ describe("veritabanı seviyesinde korumalar (uygulama rolü kaf_app)", () => {
 
 describe("rol ve üyelik kısıtları", () => {
   it("ikinci bir ana yönetici oluşturulamaz", async () => {
-    await expect(createMainAdmin()).rejects.toThrow(/member_roles_one_main_admin/);
+    // Aşama 4: oylama koruması tekil indeksten önce devreye girer; ikisi de ikinci ana yöneticiyi engeller.
+    await expect(createMainAdmin()).rejects.toThrow(/member_roles_one_main_admin|ana yönetici değişikliği yalnızca kabul edilmiş üye oylamasıyla/);
   });
 
   it("rol kaydı silinemez; kapatılmış rol yeniden açılamaz; rol türü değiştirilemez", async () => {

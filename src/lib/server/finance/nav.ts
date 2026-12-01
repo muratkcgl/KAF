@@ -31,7 +31,7 @@ export interface Valuation {
 }
 
 /**
- * Bir günün değerlemesi. mode = "once": o günün katkıları (ve ileride itfaları) hariç, birim
+ * Bir günün değerlemesi. mode = "once": o günün katkıları, itfaları ve birimli düzeltmeleri hariç, birim
  * alım-satımında kullanılan resmi NAV. mode = "sonra": günün bütün hareketleri dahil (gösterim için).
  * Birim sayısı da aynı kurala göre sayılır; böylece para ve birim her zaman birlikte hareket eder.
  */
@@ -43,7 +43,9 @@ export async function valuate(db: Db, date: string, mode: "once" | "sonra"): Pro
        left join journal_lines l on l.account_id = a.id
        left join journal_entries e on e.id = l.entry_id
       where a.kind in ('varlik', 'yukumluluk')
-        and (e.id is null or (e.value_date <= $1 and ($2 = 'sonra' or not (e.kind in ('katki', 'itfa') and e.value_date = $1))))
+        and (e.id is null or (e.value_date <= $1 and ($2 = 'sonra' or not (e.value_date = $1 and (e.kind in ('katki', 'itfa')
+             -- Birim hareketi içeren düzeltme, katkı/itfa gibi o günün resmi NAV'ından sonra sayılır (para ve birim birlikte).
+             or (e.kind = 'duzeltme' and exists (select 1 from unit_transactions t where t.journal_entry_id = e.id)))))))
       group by a.id, a.code, a.name, a.kind, a.asset_type, a.physical_gold_type_id
       order by a.code`,
     [date, mode],
@@ -176,6 +178,14 @@ export async function freezeNav(db: Db, date: string, userId: string): Promise<N
   if (!dayHasEnded(date)) throw new KafError("gun_bitmedi", `${date} günü henüz bitmedi; resmi NAV gün sonu fiyatlarıyla, gün bittikten sonra hesaplanır.`);
   const pendingTrades = await one<{ n: number }>(db, "select count(*)::int as n from trades where status = 'onay_bekliyor' and value_date <= $1", [date]);
   if (pendingTrades.n > 0) throw new KafError("bekleyen_islem", `${date} veya öncesine ait onay bekleyen ${pendingTrades.n} alım-satım var. NAV'dan önce onaylanmalı veya reddedilmeli.`);
+  const pendingInv = await one<{ n: number }>(
+    db,
+    `select ((select count(*) from investment_purchases where status = 'onay_bekliyor' and value_date <= $1)
+           + (select count(*) from investment_valuations where status = 'onay_bekliyor' and valuation_date <= $1)
+           + (select count(*) from investment_disposals where status = 'onay_bekliyor' and sale_date <= $1))::int as n`,
+    [date],
+  );
+  if (pendingInv.n > 0) throw new KafError("bekleyen_islem", `${date} veya öncesine ait onay bekleyen ${pendingInv.n} yatırım işlemi (alım, değer tespiti, satış) var. NAV'dan önce sonuçlanmalı.`);
   const pricingDay = await pricingDayFor(db, date);
   const pendingPrices = await one<{ n: number }>(db, "select count(*)::int as n from prices where status = 'onay_bekliyor' and price_date = $1", [pricingDay]);
   if (pendingPrices.n > 0) throw new KafError("bekleyen_fiyat", `${pricingDay} tarihli onay bekleyen fiyat var. NAV'dan önce onaylanmalı veya reddedilmeli.`);
