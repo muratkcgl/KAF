@@ -499,6 +499,24 @@ create index approval_policies_lookup on approval_policies (tx_type, effective_a
 create trigger approval_policies_immutable before update or delete on approval_policies for each row execute function kaf_forbid_change();
 create trigger approval_policies_no_truncate before truncate on approval_policies execute function kaf_forbid_change();
 
+-- Uygulama rolü kaydedeni boş (anında geçerli) limit yazamaz: 24 saat kuralı yalnızca kuruluş kayıtlarında aşılmaz.
+create function kaf_policy_insert_guard() returns trigger
+language plpgsql as $$
+begin
+  if new.created_by is null and current_user = 'kaf_app' then
+    raise exception 'KAF: limit değişikliği kaydedenle ve 24 saat beklemeyle yapılır' using errcode = 'P0001';
+  end if;
+  return new;
+end;
+$$;
+create trigger approval_policies_insert_guard before insert on approval_policies for each row execute function kaf_policy_insert_guard();
+
+-- Başlangıç limitleri (kullanıcı kararı, 2026-12-01): üyeye ödeme 5.000 TL, alım-satım 10.000 TL, gider 1.000 TL.
+insert into approval_policies (tx_type, max_amount, effective_at, reason, created_by, created_at) values
+  ('odeme', 5000, '2026-01-01 00:00:00+03', 'Kuruluş kararı: üyeye ödemede işlem başına üst limit', null, '2026-01-01 00:00:00+03'),
+  ('alim_satim', 10000, '2026-01-01 00:00:00+03', 'Kuruluş kararı: altın/döviz alım-satımında işlem başına üst limit', null, '2026-01-01 00:00:00+03'),
+  ('gider', 1000, '2026-01-01 00:00:00+03', 'Kuruluş kararı: giderde işlem başına üst limit', null, '2026-01-01 00:00:00+03');
+
 -- ---------------------------------------------------------------------------
 -- Yetkiler
 -- ---------------------------------------------------------------------------

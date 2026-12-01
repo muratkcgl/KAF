@@ -75,8 +75,10 @@ Mimari ve kurallar: "KAF – Mimari ve Tasarım Belgesi (Sürüm 0.1)" ve "KAF K
   iki kez işlenmez. Satırlar referans kodu ve tutar/tarihle (±3 gün) katkı, ödeme, gider, gelir ve alım-satımla eşleşir; aday
   birden fazlaysa karar inceleme yetkilisinindir. Eşleşmeyen gelen para "Tanımlanmamış gelen para" (2001) hesabına yazılır
   (NAV değişmez) ve katkı onayında veya gelir kaydında o satır seçilince kapanır; para iki kez sayılmaz. NAV kaydında banka
-  bakiyesi, sayım ve inceleme kuyruğu denetimleri uyarı verir (aylık kapanış reddedecek, Aşama 5). PDF ekstre Aşama 3 sonrasında
-  banka bazında eklenecek.
+  bakiyesi, sayım ve inceleme kuyruğu denetimleri uyarı verir (aylık kapanış reddedecek, Aşama 5). PDF otomatik okunmaz
+  (kullanıcı kararı, 2026-12-01): üye PDF dekontu yükler, yetkili dekontu açıp kontrol ederek onaylar. Ekstre yükleme isteğe bağlı
+  bir mutabakat aracıdır.
+- **Kuruluş limitleri** (kullanıcı kararı, 2026-12-01): üyeye ödeme 5.000 TL, gider 1.000 TL, alım-satım 10.000 TL (işlem başına).
 
 ## Geliştirme ortamı
 

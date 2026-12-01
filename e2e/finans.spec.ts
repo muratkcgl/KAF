@@ -131,9 +131,11 @@ test("gider çift onayla deftere yazılır ve NAV'ı düşürür; banka ekstresi
   await expect(page.getByTestId("ekstre-satirlari")).toContainText("Katkı (otomatik)");
   await expect(page.getByTestId("ekstre-satirlari")).toContainText("Gider (otomatik)");
 
-  // 4) Limitler sayfası: henüz limit tanımlı değil.
+  // 4) Limitler sayfası: kuruluş limitleri (ödeme 5.000, gider 1.000, alım-satım 10.000 TL).
   await page.getByRole("link", { name: "Limitler" }).click();
-  await expect(page.getByTestId("limitler")).toContainText("Tanımlı değil");
+  await expect(page.getByTestId("limitler")).toContainText("Üyeye ödeme5.000,00");
+  await expect(page.getByTestId("limitler")).toContainText("Gider1.000,00");
+  await expect(page.getByTestId("limitler")).toContainText("Altın/döviz alım-satımı10.000,00");
 
   // 5) Çekim ve fiziki altın sayfaları açılır; üye talep formunu görür.
   await page.getByRole("link", { name: "Para çekme" }).click();

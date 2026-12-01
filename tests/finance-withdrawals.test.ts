@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closePool, one, withDb } from "../src/lib/server/db";
 import { advanceClockForTests, resetClockForTests } from "../src/lib/server/clock";
 import { createExpense, decideExpense } from "../src/lib/server/finance/expenses";
-import { limitOverview, setLimit } from "../src/lib/server/finance/limits";
+import { limitAt, limitOverview, setLimit } from "../src/lib/server/finance/limits";
 import { processPending } from "../src/lib/server/finance/pending";
 import {
   approvePayout, approveWithdrawal, cancelWithdrawal, createPayout, redemptionFor, rejectWithdrawal, requestWithdrawal,
@@ -67,6 +67,20 @@ describe("Hesap kuralları (saf fonksiyon)", () => {
 });
 
 describe("Limitler ve 24 saat kuralı", () => {
+  it("kuruluş limitleri: ödeme 5.000, alım-satım 10.000, gider 1.000 TL; uygulama rolü anında geçerli limit yazamaz", async () => {
+    const seed = await withDb((db) => db.query<{ tx_type: string; m: string }>(
+      "select tx_type, max_amount::text as m from approval_policies where created_by is null and reason like 'Kuruluş%' order by tx_type",
+    ));
+    expect(seed.rows).toEqual([{ tx_type: "alim_satim", m: "10000.00000000" }, { tx_type: "gider", m: "1000.00000000" }, { tx_type: "odeme", m: "5000.00000000" }]);
+    await expect(withDb((db) => db.query(
+      "insert into approval_policies (tx_type, max_amount, effective_at, reason, created_by, created_at) values ('gider', 1e9, now(), 'hemen', null, now())",
+    ))).rejects.toThrow(/24 saat/);
+    // Kuruluş limiti, test limitinden önceki anda geçerli olandır ve aşan tutarı reddeder.
+    await withDb(async (db) => {
+      expect((await limitAt(db, "gider", new Date("2026-01-01T12:00:00+03:00")))!.toFixed()).toBe("1000");
+    });
+  });
+
   it("limit değişikliği gerekçesiz yapılamaz, 24 saat sonra yürürlüğe girer, veritabanı da erken yürürlüğü reddeder", async () => {
     await stepUp(fund.admin);
     await expect(setLimit(fund.admin.actor, "odeme", "5000", "")).rejects.toThrow(/Gerekçe/);
@@ -75,7 +89,7 @@ describe("Limitler ve 24 saat kuralı", () => {
     expect(effectiveAt.getTime() - Date.now()).toBeGreaterThan(23.9 * 3600_000);
     const o = await limitOverview(fund.admin.actor);
     const odeme = o.current.find((c) => c.type === "odeme")!;
-    expect(odeme.current).toBeNull();
+    expect(odeme.current!.max_amount).toBe("1000000000000.00000000");
     expect(odeme.pending).toHaveLength(1);
     await expect(withDb((db) => db.query(
       "insert into approval_policies (tx_type, max_amount, effective_at, reason, created_by, created_at) values ('gider', 1, now(), 'hemen', $1, now())", [fund.admin.actor.userId],

@@ -1,3 +1,4 @@
+import pg from "pg";
 import { withDb, one, many } from "../../src/lib/server/db";
 import { grantPermission } from "../../src/lib/server/members/admin";
 import { createCustodyAccount } from "../../src/lib/server/finance/accounts";
@@ -27,6 +28,25 @@ export interface Fund {
   usdAccount: string;
 }
 
+/**
+ * Senaryolar büyük tutarlar kullanır: kuruluş limitlerini (ödeme 5.000, alım-satım 10.000, gider 1.000 TL) testte
+ * sahip rolüyle anında geçerli yüksek bir limitle değiştirir. Uygulama rolü bunu yapamaz (veritabanı reddeder).
+ */
+export async function raiseLimitsForTests(amount = "1000000000000"): Promise<void> {
+  const c = new pg.Client({ connectionString: process.env.TEST_OWNER_DATABASE_URL });
+  await c.connect();
+  try {
+    for (const t of ["odeme", "gider", "alim_satim"]) {
+      await c.query(
+        "insert into approval_policies (tx_type, max_amount, effective_at, reason, created_by, created_at) values ($1, $2, '2026-01-02 00:00:00+03', 'Test senaryoları', null, '2026-01-02 00:00:00+03')",
+        [t, amount],
+      );
+    }
+  } finally {
+    await c.end();
+  }
+}
+
 /** Bugünden geriye doğru, en az 2 gün önce biten n adet hafta içi günü (artan sırada). */
 export function pastWeekdays(n: number, startBack = 60): string[] {
   const out: string[] = [];
@@ -47,7 +67,8 @@ export async function stepUp(p: Person): Promise<Actor> {
  * Test fonu. Katkı alt sınırı varsayılan olarak 0,01 TL'ye çekilir (senaryolar küçük tutarlar da kullanır);
  * gerçek başlangıç sınırı (5.000 TL) ayrı testte denenir. null verilirse sınıra dokunulmaz.
  */
-export async function setupFund(memberNames: string[] = ["A Kuzen", "B Kuzen", "C Kuzen"], minContribution: string | null = "0,01"): Promise<Fund> {
+export async function setupFund(memberNames: string[] = ["A Kuzen", "B Kuzen", "C Kuzen"], minContribution: string | null = "0,01", raiseLimits = true): Promise<Fund> {
+  if (raiseLimits) await raiseLimitsForTests();
   const adminUser = await createMainAdmin();
   const admin = { user: adminUser, actor: (await login(adminUser)).actor };
   const deputyUser = await inviteMember(admin.actor, adminUser.secret, "Yardımcı Yönetici");
