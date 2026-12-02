@@ -8,8 +8,12 @@ import { memberPositions, valuate } from "../src/lib/server/finance/nav";
 import { monthEnd } from "../src/lib/server/reports/build";
 import { listMonthlyReports } from "../src/lib/server/reports/closing";
 import {
-  addMember, closeMonth, desktopLogin, desktopStatus, enterBankBalance, listDesktopMembers, recordDeposit, setupOperator,
+  addMember, closeMonth, desktopLogin, desktopStatus, enterBankBalance, listDesktopMembers, recordDeposit, recordPayout, recordWithdrawal, setupOperator,
 } from "../src/lib/server/desktop/service";
+import { advanceClockForTests, resetClockForTests } from "../src/lib/server/clock";
+import { processPending } from "../src/lib/server/finance/pending";
+import { getSnapshot } from "../src/lib/server/finance/nav";
+import { D } from "../src/lib/server/finance/money";
 import type { Actor } from "../src/lib/server/actor";
 import { freshDatabase, META } from "./support/fixtures";
 
@@ -42,6 +46,7 @@ beforeAll(async () => {
   await freshDatabase();
 });
 afterAll(async () => {
+  resetClockForTests();
   await closePool();
 });
 
@@ -137,5 +142,78 @@ describe("Masaüstü: üye, para girişi, ay sonu kapanışı", () => {
       await expect(db.query("update bank_balance_entries set balance = 1")).rejects.toThrow();
       await expect(db.query("delete from bank_balance_entries")).rejects.toThrow();
     });
+  });
+});
+
+describe("Masaüstü: para çekme ve ayrılan üyeye ödeme", () => {
+  const unitsOf = (memberId: string) =>
+    withDb(async (db) => new D((await one<{ u: string }>(db, "select coalesce(sum(units_delta), 0)::text as u from unit_transactions where member_id = $1", [memberId])).u));
+  const statusOf = (memberId: string) => withDb(async (db) => (await one<{ s: string }>(db, "select status::text as s from members where id = $1", [memberId])).s);
+  let partial: string;
+  let full: string;
+  let navDay: string;
+
+  it("çekim üye adına girilir ve aynı anda onaylanır; o günün gün sonu birim değeri beklenir", async () => {
+    await expect(recordWithdrawal(actor, { memberId: members.a, kind: "kismi", amount: "" })).rejects.toThrow(/Tutar/);
+    const r1 = await recordWithdrawal(actor, { memberId: members.a, kind: "kismi", amount: "3000", note: "telefonla istedi" });
+    expect(r1.outcome.status).toBe("bekliyor");
+    await expect(recordWithdrawal(actor, { memberId: members.a, kind: "kismi", amount: "1" })).rejects.toThrow(/sonuçlanmamış bir çekim/);
+    const r2 = await recordWithdrawal(actor, { memberId: members.b, kind: "tam" });
+    partial = r1.id;
+    full = r2.id;
+    navDay = todayIstanbul();
+    expect(await statusOf(members.b)).toBe("ayriliyor");
+    // Ayrılmakta olan üye için yeni para girişi yapılamaz.
+    await expect(recordDeposit(actor, { memberId: members.b, custodyAccountId: tl, amount: "5000", date: navDay })).rejects.toThrow(/aktif/);
+    const actions = await withDb((db) => many<{ action: string }>(db, "select action from audit_log where action like 'cekim%' order by seq"));
+    expect(actions.map((x) => x.action)).toEqual(["cekim_talep_edildi", "cekim_onaylandi", "cekim_talep_edildi", "cekim_onaylandi"]);
+  });
+
+  it("gün bitince itfa: kısmi çekimde birim fon lehine yukarı yuvarlanır, tam çekimde bütün birimler; kalanların hakkı azalmaz", async () => {
+    const aBefore = await unitsOf(members.a);
+    advanceClockForTests(24 * 3600 * 1000);
+    const ok = await desktopLogin(PASSWORD, META);
+    if (!ok.ok) throw new Error(ok.message);
+    actor = (await resolveSession(ok.sessionToken, META))!;
+    const r = await processPending(actor);
+    expect(r.redeemed).toBe(2);
+    const snap = (await withDb((db) => getSnapshot(db, navDay)))!;
+    const expected = new D(3000).times(snap.units_outstanding).div(snap.nav).toDecimalPlaces(18, D.ROUND_CEIL);
+    expect(aBefore.minus(await unitsOf(members.a)).toFixed()).toBe(expected.toFixed());
+    expect((await unitsOf(members.b)).toFixed()).toBe("0");
+    const w = await withDb((db) => many<{ id: string; amount_tl: string; status: string }>(db, "select id, amount_tl::text, status from withdrawal_requests order by created_at"));
+    expect(w.map((x) => [x.status, new D(x.amount_tl).toFixed(2)])).toEqual([["itfa_edildi", "3000.00"], ["itfa_edildi", "20000.00"]]);
+    // Kalan üyelerin değeri: 35.000 - 23.000 = 12.000 (Ali 7.000, yönetici 5.000).
+    const pos = await withDb(async (db) => memberPositions(db, await valuate(db, navDay, "sonra"), "sonra"));
+    const val = Object.fromEntries(pos.filter((p) => p.units.gt(0)).map((p) => [p.fullName, p.displayValue.toFixed(2)]));
+    expect(val).toEqual({ "Ali Kuzen": "7000.00", "Murat Yönetici": "5000.00" });
+  });
+
+  it("ödeme dekontsuz da girilir ve deftere işlenir; borçtan fazlası veya değerlemeden önceki tarih reddedilir; ayrılan üye ödeme bitince ayrılır", async () => {
+    const day = todayIstanbul();
+    await expect(recordPayout(actor, { withdrawalId: partial, cashAccountId: tl, amount: "3000,01", valueDate: day, evidence: null })).rejects.toThrow(/kalan tutar 3\.000,00/);
+    await expect(recordPayout(actor, { withdrawalId: partial, cashAccountId: tl, amount: "3000", valueDate: addDays(navDay, -1), evidence: null })).rejects.toThrow(/önce olamaz/);
+    const p1 = await recordPayout(actor, { withdrawalId: partial, cashAccountId: tl, amount: "3000", valueDate: day, bankReference: "EFT-1", evidence: null });
+    expect(p1.message).toMatch(/tamamlandı/);
+    // İşlem başına ödeme limiti (5.000 TL) masaüstünde de geçerli: büyük ödeme parçalara bölünür.
+    await expect(recordPayout(actor, { withdrawalId: full, cashAccountId: tl, amount: "15000", valueDate: day, evidence: null })).rejects.toThrow(/üst limit 5\.000,00/);
+    for (const left of ["15000.00", "10000.00", "5000.00"]) {
+      const p = await recordPayout(actor, { withdrawalId: full, cashAccountId: tl, amount: "5000", valueDate: day, evidence: null });
+      expect(p.remaining).toBe(left);
+      expect(await statusOf(members.b)).toBe("ayriliyor");
+    }
+    await recordPayout(actor, { withdrawalId: full, cashAccountId: tl, amount: "5000", valueDate: day, evidence: null });
+    expect(await statusOf(members.b)).toBe("ayrildi");
+    const w = await withDb((db) => many<{ status: string }>(db, "select status from withdrawal_requests order by created_at"));
+    expect(w.map((x) => x.status)).toEqual(["odendi", "odendi"]);
+    // Defter: üyelere ödenecek hesabı sıfırlandı, TL hesabında 35.000 - 23.000 = 12.000 kaldı.
+    const bal = await withDb((db) => one<{ due: string; cash: string }>(db,
+      `select coalesce((select sum(l.quantity) from journal_lines l join ledger_accounts a on a.id = l.account_id where a.code = '2101'), 0)::text as due,
+              coalesce((select sum(l.quantity) from journal_lines l join ledger_accounts a on a.id = l.account_id where a.asset_type = 'TRY' and a.kind = 'varlik'), 0)::text as cash`));
+    expect(new D(bal.due).toFixed(2)).toBe("0.00");
+    expect(new D(bal.cash).toFixed(2)).toBe("12000.00");
+    // Fazladan ödeme yapılamaz; ayrılan üye için yeni çekim girilemez.
+    await expect(recordPayout(actor, { withdrawalId: full, cashAccountId: tl, amount: "1", valueDate: day, evidence: null })).rejects.toThrow(/bulunamadı/);
+    await expect(recordWithdrawal(actor, { memberId: members.b, kind: "kismi", amount: "1" })).rejects.toThrow(/aktif/);
   });
 });

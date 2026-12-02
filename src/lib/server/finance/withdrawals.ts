@@ -120,22 +120,27 @@ export async function approveWithdrawal(actor: Actor, id: string): Promise<Redee
   return withTx(async (db) => {
     await requireCapability(db, actor, "odeme_kontrolu");
     await requireStepUp(db, actor);
-    await lockFinance(db);
-    const w = await maybeOne<{ id: string; member_id: string; member_user_id: string; kind: string; created_by: string }>(
-      db,
-      `select w.id, w.member_id, m.user_id as member_user_id, w.kind, w.created_by from withdrawal_requests w join members m on m.id = w.member_id
-        where w.id = $1 and w.status = 'talep_edildi' for update of w`,
-      [id],
-    );
-    if (!w) throw new KafError("bulunamadi", "Onay bekleyen çekim talebi bulunamadı.");
-    if ((w.member_user_id === actor.userId || w.created_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi çekim talebinizi onaylayamazsınız.");
-    const navDate = todayIstanbul();
-    await db.query("update withdrawal_requests set status = 'onaylandi', approved_by = $2, approved_at = $3, nav_date = $4 where id = $1", [id, actor.userId, now(), navDate]);
-    if (w.kind === "tam") await changeMemberStatus(db, w.member_id, "ayriliyor", actor.userId, "Tam çekim (üyelikten ayrılma) talebi onaylandı");
-    await audit(db, { actorUserId: actor.userId, actorIp: actor.ip, action: "cekim_onaylandi", entityType: "withdrawal_request", entityId: id, newValue: { nav_date: navDate } });
-    await notify(db, w.member_user_id, { kind: "cekim", title: "Çekim talebiniz onaylandı", body: `${navDate} gün sonu NAV'ı ile değerlenecek.`, email: true });
-    return redeemWithdrawal(db, id, actor.userId);
+    return approveWithdrawalIn(db, actor, id);
   });
+}
+
+/** Onayın kendisi (çağıran yetkiyi denetlemiş olmalı). Masaüstünde talebin girildiği işlemde çağrılır. */
+export async function approveWithdrawalIn(db: Db, actor: Actor, id: string): Promise<RedeemOutcome> {
+  await lockFinance(db);
+  const w = await maybeOne<{ id: string; member_id: string; member_user_id: string; kind: string; created_by: string }>(
+    db,
+    `select w.id, w.member_id, m.user_id as member_user_id, w.kind, w.created_by from withdrawal_requests w join members m on m.id = w.member_id
+      where w.id = $1 and w.status = 'talep_edildi' for update of w`,
+    [id],
+  );
+  if (!w) throw new KafError("bulunamadi", "Onay bekleyen çekim talebi bulunamadı.");
+  if ((w.member_user_id === actor.userId || w.created_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi çekim talebinizi onaylayamazsınız.");
+  const navDate = todayIstanbul();
+  await db.query("update withdrawal_requests set status = 'onaylandi', approved_by = $2, approved_at = $3, nav_date = $4 where id = $1", [id, actor.userId, now(), navDate]);
+  if (w.kind === "tam") await changeMemberStatus(db, w.member_id, "ayriliyor", actor.userId, "Tam çekim (üyelikten ayrılma) talebi onaylandı");
+  await audit(db, { actorUserId: actor.userId, actorIp: actor.ip, action: "cekim_onaylandi", entityType: "withdrawal_request", entityId: id, newValue: { nav_date: navDate } });
+  await notify(db, w.member_user_id, { kind: "cekim", title: "Çekim talebiniz onaylandı", body: `${navDate} gün sonu NAV'ı ile değerlenecek.`, email: true });
+  return redeemWithdrawal(db, id, actor.userId);
 }
 
 export async function rejectWithdrawal(actor: Actor, id: string, rawReason: string): Promise<void> {
@@ -223,93 +228,111 @@ async function payoutRemaining(db: Db, withdrawalId: string, includePending: boo
   return new D(r.due ?? "0").minus(r.paid);
 }
 
-export async function createPayout(
-  actor: Actor,
-  raw: { withdrawalId: string; cashAccountId: string; amount: string; valueDate: string; bankReference?: string; note?: string; evidence: { data: Buffer; originalName: string } | null },
-): Promise<string> {
+export interface PayoutInput {
+  withdrawalId: string; cashAccountId: string; amount: string; valueDate: string; bankReference?: string; note?: string;
+  evidence: { data: Buffer; originalName: string } | null;
+}
+
+export async function createPayout(actor: Actor, raw: PayoutInput): Promise<string> {
+  return withTx(async (db) => {
+    const a = await loadAuthority(db, actor.memberId);
+    if (!hasCapability(a, "odeme_kontrolu") && !hasCapability(a, "fon_yonetimi")) throw new YetkiHatasi();
+    await requireStepUp(db, actor);
+    return createPayoutIn(db, actor, raw);
+  });
+}
+
+/**
+ * Ödeme girişi (çağıran yetkiyi denetlemiş olmalı). Bankanın dekontu zorunludur; masaüstü (tek kullanıcı) biçiminde
+ * para girişindeki gibi isteğe bağlıdır, banka referansı veya açıklama yazılabilir.
+ */
+export async function createPayoutIn(db: Db, actor: Actor, raw: PayoutInput): Promise<string> {
   const withdrawalId = z.string().uuid().parse(raw.withdrawalId);
   const cashAccountId = z.string().uuid("TL hesabını seçin.").parse(raw.cashAccountId);
   const amount = parseAmount(raw.amount, 2, "Ödeme tutarı");
   if (!isIsoDate(raw.valueDate) || raw.valueDate > todayIstanbul()) throw new KafError("tarih", "Ödeme tarihi bugün veya geçmiş bir gün olmalı.");
   const bankRef = z.string().trim().max(120).optional().parse(raw.bankReference);
   const note = z.string().trim().max(1000).optional().parse(raw.note);
-  if (!raw.evidence) throw new KafError("belge", "Bankanın ödeme dekontunu ekleyin.");
-  return withTx(async (db) => {
-    const a = await loadAuthority(db, actor.memberId);
-    if (!hasCapability(a, "odeme_kontrolu") && !hasCapability(a, "fon_yonetimi")) throw new YetkiHatasi();
-    await requireStepUp(db, actor);
-    await lockFinance(db);
-    const w = await maybeOne<{ id: string; member_user_id: string }>(
-      db,
-      `select w.id, m.user_id as member_user_id from withdrawal_requests w join members m on m.id = w.member_id where w.id = $1 and w.status = 'itfa_edildi' for update of w`,
-      [withdrawalId],
-    );
-    if (!w) throw new KafError("bulunamadi", "Ödeme bekleyen çekim bulunamadı.");
-    if ((w.member_user_id === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendinize yapılacak ödemeyi giremezsiniz.");
-    if (!(await maybeOne(db, "select 1 from custody_accounts where id = $1 and asset_type = 'TRY' and closed_at is null", [cashAccountId]))) {
-      throw new KafError("hesap", "Açık bir TL hesabı seçin.");
-    }
-    const remaining = await payoutRemaining(db, withdrawalId, true);
-    if (amount.gt(remaining)) throw new KafError("tutar", `Ödenecek kalan tutar ${formatTl(remaining)} TL (onay bekleyen ödemeler dahil).`);
-    await enforceLimit(db, "odeme", amount);
-    const fileId = await storeFile(db, actor.userId, { ...raw.evidence!, purpose: "odeme_belgesi" });
-    const r = await one<{ id: string }>(
-      db,
-      `insert into payouts (withdrawal_request_id, cash_custody_account_id, amount, value_date, bank_reference, evidence_file_id, note, created_by, created_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
-      [withdrawalId, cashAccountId, toDb(amount), raw.valueDate, bankRef || null, fileId, note || null, actor.userId, now()],
-    );
-    await audit(db, { actorUserId: actor.userId, actorIp: actor.ip, action: "odeme_girildi", entityType: "payout", entityId: r.id, newValue: { withdrawal_id: withdrawalId, amount: toDb(amount), value_date: raw.valueDate } });
-    await notifyHolders(db, "islem_dogrulama", { kind: "odeme", title: "Onay bekleyen üye ödemesi", body: `${formatTl(amount)} TL. İkinci onay gerekiyor.` }, actor.userId);
-    return r.id;
-  });
+  const single = await tekKullanici(db);
+  if (!raw.evidence && !single) throw new KafError("belge", "Bankanın ödeme dekontunu ekleyin.");
+  await lockFinance(db);
+  const w = await maybeOne<{ id: string; member_user_id: string; nav_date: string }>(
+    db,
+    `select w.id, m.user_id as member_user_id, w.nav_date from withdrawal_requests w join members m on m.id = w.member_id where w.id = $1 and w.status = 'itfa_edildi' for update of w`,
+    [withdrawalId],
+  );
+  if (!w) throw new KafError("bulunamadi", "Ödeme bekleyen çekim bulunamadı.");
+  if ((w.member_user_id === actor.userId) && !single) throw new KafError("kendi_islemi", "Kendinize yapılacak ödemeyi giremezsiniz.");
+  if (raw.valueDate < w.nav_date) throw new KafError("tarih", `Ödeme, çekimin değerlendiği günden (${w.nav_date}) önce olamaz.`);
+  if (!(await maybeOne(db, "select 1 from custody_accounts where id = $1 and asset_type = 'TRY' and closed_at is null", [cashAccountId]))) {
+    throw new KafError("hesap", "Açık bir TL hesabı seçin.");
+  }
+  const remaining = await payoutRemaining(db, withdrawalId, true);
+  if (amount.gt(remaining)) throw new KafError("tutar", `Ödenecek kalan tutar ${formatTl(remaining)} TL (onay bekleyen ödemeler dahil).`);
+  await enforceLimit(db, "odeme", amount);
+  const fileId = raw.evidence ? await storeFile(db, actor.userId, { ...raw.evidence, purpose: "odeme_belgesi" }) : null;
+  const r = await one<{ id: string }>(
+    db,
+    `insert into payouts (withdrawal_request_id, cash_custody_account_id, amount, value_date, bank_reference, evidence_file_id, note, created_by, created_at)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+    [withdrawalId, cashAccountId, toDb(amount), raw.valueDate, bankRef || null, fileId, note || null, actor.userId, now()],
+  );
+  await audit(db, { actorUserId: actor.userId, actorIp: actor.ip, action: "odeme_girildi", entityType: "payout", entityId: r.id, newValue: { withdrawal_id: withdrawalId, amount: toDb(amount), value_date: raw.valueDate, evidence_file_id: fileId } });
+  await notifyHolders(db, "islem_dogrulama", { kind: "odeme", title: "Onay bekleyen üye ödemesi", body: `${formatTl(amount)} TL. İkinci onay gerekiyor.` }, actor.userId);
+  return r.id;
 }
 
 export async function approvePayout(actor: Actor, payoutId: string): Promise<void> {
   await withTx(async (db) => {
     await requireCapability(db, actor, "islem_dogrulama");
     await requireStepUp(db, actor);
-    await lockFinance(db);
-    const p = await maybeOne<{ id: string; withdrawal_request_id: string; cash_custody_account_id: string; amount: string; value_date: string; created_by: string; member_id: string; member_user_id: string; kind: string }>(
-      db,
-      `select p.id, p.withdrawal_request_id, p.cash_custody_account_id, p.amount::text, p.value_date, p.created_by, w.member_id, m.user_id as member_user_id, w.kind
-         from payouts p join withdrawal_requests w on w.id = p.withdrawal_request_id join members m on m.id = w.member_id
-        where p.id = $1 and p.status = 'onay_bekliyor' for update of p`,
-      [payoutId],
-    );
-    if (!p) throw new KafError("bulunamadi", "Onay bekleyen ödeme bulunamadı.");
-    if ((p.created_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi girdiğiniz ödemeyi onaylayamazsınız.");
-    if ((p.member_user_id === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendinize yapılan ödemeyi onaylayamazsınız.");
-    const amount = new D(p.amount);
-    await enforceLimit(db, "odeme", amount);
-    if (amount.gt(await payoutRemaining(db, p.withdrawal_request_id, false))) throw new KafError("tutar", "Ödeme, kalan borcu aşıyor.");
-    const cash = await ledgerAccountOfCustody(db, p.cash_custody_account_id);
-    const min = await accountMinBalanceFrom(db, cash.id, p.value_date);
-    if (min.lt(amount)) throw new KafError("bakiye", `TL hesabında yeterli bakiye yok (gereken ${formatTl(amount)} TL, kullanılabilir ${formatTl(min)} TL). Önce varlık satışı gerekebilir.`);
-    await requireConsentIfDelegate(db, actor, consentKeys.approval("payout", p.id));
-    await db.query(
-      "insert into approvals (subject_type, subject_id, subject_created_by, approver_id, decision, decided_at) values ('payout', $1, $2, $3, 'onay', $4)",
-      [p.id, p.created_by, actor.userId, now()],
-    );
-    const entry = await postEntry(db, {
-      valueDate: p.value_date, kind: "odeme", description: "Üyeye ödeme", sourceType: "payout", sourceId: p.id, createdBy: actor.userId,
-      lines: [
-        { accountId: await systemAccountId(db, "2101"), quantity: amount, tl: amount },
-        { accountId: cash.id, quantity: amount.negated(), tl: amount.negated() },
-      ],
-    });
-    await db.query("update payouts set status = 'uygulandi', journal_entry_id = $2, decided_at = $3 where id = $1", [p.id, entry.id, now()]);
-    const left = await payoutRemaining(db, p.withdrawal_request_id, false);
-    if (left.isZero()) {
-      await db.query("update withdrawal_requests set status = 'odendi', paid_at = $2 where id = $1", [p.withdrawal_request_id, now()]);
-      if (p.kind === "tam") await changeMemberStatus(db, p.member_id, "ayrildi", actor.userId, "Tam çekim ödemesi tamamlandı; üyelikten ayrıldı");
-    }
-    await audit(db, {
-      actorUserId: actor.userId, actorIp: actor.ip, action: "odeme_onaylandi", entityType: "payout", entityId: p.id,
-      newValue: { amount: p.amount, journal_entry_no: entry.entryNo, remaining: toDb(left) },
-    });
-    await notify(db, p.member_user_id, { kind: "odeme", title: "Ödemeniz yapıldı", body: `${formatTl(amount)} TL hesabınıza gönderildi.${left.gt(0) ? ` Kalan: ${formatTl(left)} TL.` : ""}`, email: true });
+    await approvePayoutIn(db, actor, payoutId);
   });
+}
+
+/** Ödemenin onayı ve deftere işlenmesi (çağıran yetkiyi denetlemiş olmalı). */
+export async function approvePayoutIn(db: Db, actor: Actor, payoutId: string): Promise<{ remaining: Dec }> {
+  await lockFinance(db);
+  const p = await maybeOne<{ id: string; withdrawal_request_id: string; cash_custody_account_id: string; amount: string; value_date: string; created_by: string; member_id: string; member_user_id: string; kind: string }>(
+    db,
+    `select p.id, p.withdrawal_request_id, p.cash_custody_account_id, p.amount::text, p.value_date, p.created_by, w.member_id, m.user_id as member_user_id, w.kind
+       from payouts p join withdrawal_requests w on w.id = p.withdrawal_request_id join members m on m.id = w.member_id
+      where p.id = $1 and p.status = 'onay_bekliyor' for update of p`,
+    [payoutId],
+  );
+  if (!p) throw new KafError("bulunamadi", "Onay bekleyen ödeme bulunamadı.");
+  if ((p.created_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi girdiğiniz ödemeyi onaylayamazsınız.");
+  if ((p.member_user_id === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendinize yapılan ödemeyi onaylayamazsınız.");
+  const amount = new D(p.amount);
+  await enforceLimit(db, "odeme", amount);
+  if (amount.gt(await payoutRemaining(db, p.withdrawal_request_id, false))) throw new KafError("tutar", "Ödeme, kalan borcu aşıyor.");
+  const cash = await ledgerAccountOfCustody(db, p.cash_custody_account_id);
+  const min = await accountMinBalanceFrom(db, cash.id, p.value_date);
+  if (min.lt(amount)) throw new KafError("bakiye", `TL hesabında yeterli bakiye yok (gereken ${formatTl(amount)} TL, kullanılabilir ${formatTl(min)} TL). Önce varlık satışı gerekebilir.`);
+  await requireConsentIfDelegate(db, actor, consentKeys.approval("payout", p.id));
+  await db.query(
+    "insert into approvals (subject_type, subject_id, subject_created_by, approver_id, decision, decided_at) values ('payout', $1, $2, $3, 'onay', $4)",
+    [p.id, p.created_by, actor.userId, now()],
+  );
+  const entry = await postEntry(db, {
+    valueDate: p.value_date, kind: "odeme", description: "Üyeye ödeme", sourceType: "payout", sourceId: p.id, createdBy: actor.userId,
+    lines: [
+      { accountId: await systemAccountId(db, "2101"), quantity: amount, tl: amount },
+      { accountId: cash.id, quantity: amount.negated(), tl: amount.negated() },
+    ],
+  });
+  await db.query("update payouts set status = 'uygulandi', journal_entry_id = $2, decided_at = $3 where id = $1", [p.id, entry.id, now()]);
+  const left = await payoutRemaining(db, p.withdrawal_request_id, false);
+  if (left.isZero()) {
+    await db.query("update withdrawal_requests set status = 'odendi', paid_at = $2 where id = $1", [p.withdrawal_request_id, now()]);
+    if (p.kind === "tam") await changeMemberStatus(db, p.member_id, "ayrildi", actor.userId, "Tam çekim ödemesi tamamlandı; üyelikten ayrıldı");
+  }
+  await audit(db, {
+    actorUserId: actor.userId, actorIp: actor.ip, action: "odeme_onaylandi", entityType: "payout", entityId: p.id,
+    newValue: { amount: p.amount, journal_entry_no: entry.entryNo, remaining: toDb(left) },
+  });
+  await notify(db, p.member_user_id, { kind: "odeme", title: "Ödemeniz yapıldı", body: `${formatTl(amount)} TL hesabınıza gönderildi.${left.gt(0) ? ` Kalan: ${formatTl(left)} TL.` : ""}`, email: true });
+  return { remaining: left };
 }
 
 export async function rejectPayout(actor: Actor, payoutId: string, rawReason: string): Promise<void> {

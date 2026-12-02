@@ -5,8 +5,10 @@ import { redirect } from "next/navigation";
 import type { ActionData } from "@/components/ActionForm";
 import { SECURITY } from "@/lib/server/config";
 import {
-  addMember, changeOperatorPassword, closeMonth, desktopLogin, enterBankBalance, enterPrice, recordDeposit, recordTrade, setupOperator,
+  addMember, changeOperatorPassword, closeMonth, desktopLogin, enterBankBalance, enterPrice, recordDeposit, recordPayout, recordTrade,
+  recordWithdrawal, setupOperator,
 } from "@/lib/server/desktop/service";
+import { rejectWithdrawal } from "@/lib/server/finance/withdrawals";
 import { fileFromForm } from "@/lib/server/finance/files";
 import { formatTl } from "@/lib/server/finance/money";
 import type { ActionResult } from "@/lib/web/action-result";
@@ -120,4 +122,41 @@ export async function closeMonthAction(_prev: R, form: FormData): Promise<R> {
   if (r.status !== "ok") return r;
   // Kapanınca form ekrandan kalktığı için bilgi, sayfanın üstünde gösterilir.
   redirect(`/masaustu/ay-sonu?kapandi=${encodeURIComponent(month)}`);
+}
+
+export async function recordWithdrawalAction(_prev: R, form: FormData): Promise<R> {
+  return runAction(async () => {
+    const r = await recordWithdrawal(await requireActor(), {
+      memberId: field(form, "memberId"), kind: field(form, "kind"), amount: field(form, "amount"), note: field(form, "note"),
+    });
+    revalidatePath("/masaustu/cekim");
+    revalidatePath("/");
+    return { status: "ok", message: r.message };
+  });
+}
+
+export async function cancelWithdrawalAction(withdrawalId: string, _prev: R, form: FormData): Promise<R> {
+  return runAction(async () => {
+    await rejectWithdrawal(await requireActor(), withdrawalId, field(form, "reason"));
+    revalidatePath("/masaustu/cekim");
+    revalidatePath("/");
+    return { status: "ok", message: "Çekim iptal edildi." };
+  });
+}
+
+export async function recordPayoutAction(withdrawalId: string, _prev: R, form: FormData): Promise<R> {
+  return runAction(async () => {
+    const r = await recordPayout(await requireActor(), {
+      withdrawalId,
+      cashAccountId: field(form, "cashAccountId"),
+      amount: field(form, "amount"),
+      valueDate: field(form, "date"),
+      bankReference: field(form, "bankReference"),
+      note: field(form, "note"),
+      evidence: await fileFromForm(form.get("evidence")),
+    });
+    revalidatePath("/masaustu/cekim");
+    revalidatePath("/");
+    return { status: "ok", message: r.message };
+  });
 }

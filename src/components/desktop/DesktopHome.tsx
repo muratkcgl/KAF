@@ -51,7 +51,7 @@ export async function DesktopHome({ actor }: { actor: Actor }) {
         <section className="kart">
           <h2>Hızlı işlemler</h2>
           <p>
-            <Link href="/masaustu/para-girisi">Para girişi</Link> · <Link href="/masaustu/fiyat">Kur / altın fiyatı</Link> ·{" "}
+            <Link href="/masaustu/para-girisi">Para girişi</Link> · <Link href="/masaustu/cekim">Para çekme</Link> · <Link href="/masaustu/fiyat">Kur / altın fiyatı</Link> ·{" "}
             <Link href="/masaustu/alim-satim">Altın / döviz alım-satım</Link> · <Link href="/masaustu/ay-sonu">Ay sonu ve PDF</Link> ·{" "}
             <Link href="/masaustu/yedek">Yedek</Link>
           </p>

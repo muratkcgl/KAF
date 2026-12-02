@@ -14,6 +14,7 @@ import { activeLockUntil, lockMessage, maybeLock, serializeOn } from "../auth/lo
 import { confirmDepositIn, minContributionAt, referenceCode, type UnitizeOutcome } from "../finance/deposits";
 import { decidePrice, enterValuationPrice } from "../finance/prices";
 import { approveTrade, createTrade } from "../finance/trades";
+import { approvePayoutIn, approveWithdrawalIn, createPayoutIn, type PayoutInput, type RedeemOutcome } from "../finance/withdrawals";
 import { dayHasEnded, isIsoDate, todayIstanbul } from "../finance/dates";
 import { D, formatTl, parseAmount, toDb } from "../finance/money";
 import { storeFile } from "../finance/files";
@@ -256,6 +257,68 @@ export async function recordTrade(actor: Actor, raw: Parameters<typeof createTra
   const id = await createTrade(actor, raw);
   await approveTrade(actor, id);
   return id;
+}
+
+// ---------------------------------------------------------------------------- Çekim ve ödeme
+
+/**
+ * Üyenin çekim isteğini kaydeder ve onaylar (tek kullanıcı). Kurallar sunucu sürümündekiyle aynıdır (Karar 4, 5, 8):
+ * değerleme günü onay günü, yani bugündür; itfa bugün bitince bugünün kesinleşmiş birim değeriyle yapılır
+ * ("Bekleyenleri işle"). Kısmi çekimde üye istediği tutarı tam alır; "tümü" üyelikten ayrılmadır.
+ */
+export async function recordWithdrawal(
+  actor: Actor,
+  raw: { memberId: string; kind: string; amount?: string; note?: string },
+): Promise<{ id: string; outcome: RedeemOutcome; message: string }> {
+  const memberId = z.string().uuid("Üyeyi seçin.").parse(raw.memberId);
+  const kind = z.enum(["kismi", "tam"], { message: "Çekim türünü seçin." }).parse(raw.kind);
+  const amount = kind === "kismi" ? parseAmount(raw.amount ?? "", 2, "Tutar") : null;
+  const note = z.string().trim().max(1000).optional().parse(raw.note);
+  return withTx(async (db) => {
+    await requireDesktop(db);
+    await requireCapability(db, actor, "odeme_kontrolu");
+    const m = await maybeOne<{ status: string; full_name: string }>(db, "select m.status::text, u.full_name from members m join users u on u.id = m.user_id where m.id = $1", [memberId]);
+    if (!m) throw new KafError("uye", "Üye bulunamadı.");
+    if (m.status !== "aktif") throw new KafError("uye", "Yalnızca aktif üyeler için çekim girilir.");
+    const units = await one<{ u: string }>(db, "select coalesce(sum(units_delta), 0)::text as u from unit_transactions where member_id = $1", [memberId]);
+    if (new D(units.u).lte(0)) throw new KafError("birim_yok", `${m.full_name} adına fonda birim yok.`);
+    if (await maybeOne(db, "select 1 from withdrawal_requests where member_id = $1 and status in ('talep_edildi', 'onaylandi')", [memberId])) {
+      throw new KafError("acik_talep", `${m.full_name} için sonuçlanmamış bir çekim var; önce onu işleyin veya iptal edin.`);
+    }
+    const r = await one<{ id: string }>(
+      db,
+      "insert into withdrawal_requests (member_id, kind, requested_amount, note, created_by, created_at) values ($1, $2, $3, $4, $5, $6) returning id",
+      [memberId, kind, amount ? toDb(amount) : null, note || null, actor.userId, now()],
+    );
+    await audit(db, {
+      actorUserId: actor.userId, actorIp: actor.ip, action: "cekim_talep_edildi", entityType: "withdrawal_request", entityId: r.id,
+      newValue: { member_id: memberId, kind, amount: amount ? toDb(amount) : "tumu", girilen: "uye_adina" },
+    });
+    const outcome = await approveWithdrawalIn(db, actor, r.id);
+    const what = kind === "tam" ? "bütün payı (üyelikten ayrılma)" : `${formatTl(amount!)} TL`;
+    const message = outcome.status === "itfa_edildi"
+      ? `${m.full_name}: ${what} çekildi; ödenecek tutar ${formatTl(outcome.amount)} TL.`
+      : `${m.full_name}: ${what} kaydedildi. ${outcome.reason} Yarın "Bekleyenleri işle"ye basın; sonra ödemeyi girin.`;
+    return { id: r.id, outcome, message };
+  });
+}
+
+/** Üyeye yapılan banka ödemesini kaydeder ve deftere işler (tek kullanıcı). Dekont isteğe bağlıdır. */
+export async function recordPayout(actor: Actor, raw: PayoutInput): Promise<{ remaining: string; message: string }> {
+  return withTx(async (db) => {
+    await requireDesktop(db);
+    await requireCapability(db, actor, "odeme_kontrolu");
+    await requireCapability(db, actor, "islem_dogrulama");
+    const id = await createPayoutIn(db, actor, raw);
+    const r = await approvePayoutIn(db, actor, id);
+    const amount = parseAmount(raw.amount, 2, "Ödeme tutarı");
+    return {
+      remaining: r.remaining.toFixed(2),
+      message: r.remaining.isZero()
+        ? `${formatTl(amount)} TL ödeme kaydedildi; bu çekimin ödemesi tamamlandı.`
+        : `${formatTl(amount)} TL ödeme kaydedildi. Kalan: ${formatTl(r.remaining)} TL.`,
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------- Ay sonu

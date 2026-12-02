@@ -179,6 +179,8 @@ export async function unitizePendingAction(_prev: R): Promise<R> {
     revalidatePath("/para-yatirma");
     revalidatePath("/cekim");
     revalidatePath("/fon");
+    revalidatePath("/masaustu/para-girisi");
+    revalidatePath("/masaustu/cekim");
     const waiting = r.waiting.map((w) => `${w.label}: ${w.reason}`).join(" · ");
     return { status: "ok", message: `${r.units} katkı birime dönüştü, ${r.redeemed} çekim itfa edildi.${waiting ? ` Bekleyenler: ${waiting}` : ""}` };
   });

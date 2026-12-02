@@ -88,6 +88,7 @@ function DesktopShell({ loggedIn, children }: { loggedIn: boolean; children: Rea
                 <Link href="/">Ana sayfa</Link>
                 <Link href="/masaustu/uyeler">Üyeler</Link>
                 <Link href="/masaustu/para-girisi">Para girişi</Link>
+                <Link href="/masaustu/cekim">Para çekme</Link>
                 <Link href="/masaustu/fiyat">Kur ve altın fiyatı</Link>
                 <Link href="/masaustu/alim-satim">Alım-satım</Link>
                 <Link href="/giderler">Gider ve gelir</Link>

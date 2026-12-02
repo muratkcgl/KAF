@@ -130,4 +130,21 @@ test("bir ayın tamamı: kurulum → üyeler → para → kur → banka bakiyesi
   expect(text).toContain("Ziraat mobil, 17:25");
   expect(text).not.toContain("Ali Kuzen");
   expect(monthEnd).toBeTruthy();
+
+  // Para çekme: bugün girilir, bugünün gün sonu değeriyle hesaplanmayı bekler; iptal edilebilir.
+  await page.goto("/masaustu/cekim");
+  await page.getByLabel("Üye").selectOption({ label: "Ali Kuzen" });
+  await page.getByLabel("Tutar (TL, kısmi çekimde)").fill("1000");
+  await page.getByRole("button", { name: "Çekimi kaydet" }).click();
+  await expect(page.locator(".alert-ok")).toContainText("Ali Kuzen: 1.000,00 TL kaydedildi");
+  await page.reload();
+  const pending = page.getByRole("row", { name: /Ali Kuzen.*1\.000,00 TL/ }).first();
+  await expect(pending).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Gün sonunu bekleyen çekimler \(1\)/ })).toBeVisible();
+  await page.getByText("İptal et").click();
+  await page.getByLabel("Gerekçe").fill("Üye vazgeçti");
+  await page.getByRole("button", { name: "Çekimi iptal et" }).click();
+  // Bekleyenler bölümü kalkar; çekim listede gerekçesiyle görünür.
+  await expect(page.getByRole("heading", { name: /Gün sonunu bekleyen/ })).toHaveCount(0);
+  await expect(page.getByText(/Reddedildi \(Üye vazgeçti\)/)).toBeVisible();
 });
