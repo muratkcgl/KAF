@@ -10,3 +10,5 @@ e2e/.steps.json
 var
 backups
 *.pem
+desktop/dist
+dist-desktop

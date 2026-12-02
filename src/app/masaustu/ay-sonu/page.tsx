@@ -9,13 +9,20 @@ export const metadata = { title: "Ay sonu" };
 
 const CHECK_TEXT: Record<string, string> = { gecti: "Tamam", kaldi: "Sorun var", uyari: "Sorun var", henuz_yok: "Henüz yok" };
 
-export default async function DesktopMonthEndPage() {
+export default async function DesktopMonthEndPage({ searchParams }: { searchParams: Promise<{ kapandi?: string }> }) {
+  const { kapandi } = await searchParams;
+  const justClosed = kapandi && /^\d{4}-(0[1-9]|1[0-2])$/.test(kapandi) ? kapandi : null;
   const { actor } = await requirePageCapability("fon_yonetimi");
   const [s, closed] = await Promise.all([monthCloseStatus(actor), closedMonths(actor)]);
   const allOk = s.checks.length > 0 && s.checks.every((c) => c.status === "gecti");
   return (
     <main>
       <h1>Ay sonu</h1>
+      {justClosed && (
+        <p className="alert alert-ok">
+          {monthName(justClosed)} kapandı. Üyelerin PDF&apos;lerini aşağıdan indirip WhatsApp&apos;tan gönderebilirsiniz.
+        </p>
+      )}
       {!s.month ? (
         <section className="kart"><p className="muted">Kapatılacak ay yok: henüz kayıt girilmedi veya bütün aylar kapandı.</p></section>
       ) : !s.ended ? (

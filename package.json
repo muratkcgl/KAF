@@ -21,7 +21,11 @@
     "backup": "tsx scripts/backup.ts",
     "backup:restore": "tsx scripts/restore.ts",
     "backup:keygen": "tsx scripts/backup-keygen.ts",
-    "worker": "tsx scripts/worker.ts"
+    "worker": "tsx scripts/worker.ts",
+    "desktop:run": "tsx scripts/desktop-run.ts",
+    "desktop:build": "node scripts/build-desktop.mjs",
+    "desktop:dist": "npm run build && node scripts/build-desktop.mjs && electron-builder --publish never",
+    "desktop:start": "node scripts/build-desktop.mjs && electron ."
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",
@@ -52,6 +56,9 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/web-push": "^3.6.4",
+    "electron": "^45.6.0",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.4.6",
     "fast-check": "^4.11.0",
@@ -61,5 +68,7 @@
   },
   "overrides": {
     "uuid": "^11.1.1"
-  }
+  },
+  "main": "desktop/dist/main.cjs",
+  "author": "Kuzen Atılım Fonu"
 }

@@ -27,6 +27,8 @@ jobs:
       E2E_APP_DATABASE_URL: postgres://kaf_app:app_dev@localhost:5432/kaf_e2e
       NEXT_TELEMETRY_DISABLED: "1"
       KAF_PG_BIN: /usr/lib/postgresql/17/bin
+      # Electron'un kendisi bu işte gerekmez (Windows işinde indirilir).
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -49,11 +51,72 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Uçtan uca tarayıcı testleri
         run: npx playwright test --trace off
+      - name: Masaüstü programı uçtan uca testi (gömülü PostgreSQL)
+        run: npx playwright test -c playwright.masaustu.config.ts --trace off
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-sonuclari
           path: test-results/
+          retention-days: 7
+
+  masaustu-windows:
+    # Windows masaüstü programı: Windows'ta gerçek testler ve kurulum dosyası (KAF-Kurulum-x.y.z.exe).
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Yaşam döngüsü testi (Windows'ta gömülü PostgreSQL, şifreli yedek, geri yükleme)
+        run: npx vitest run tests/desktop-lifecycle.test.ts
+      - run: npm run build
+      - run: npx playwright install chromium
+      - name: Bir ayın tamamı (Windows'ta)
+        run: npx playwright test -c playwright.masaustu.config.ts --trace off
+      - name: Kurulum dosyasını derle
+        run: |
+          node scripts/build-desktop.mjs
+          npx electron-builder --win --publish never
+      - name: Program penceresiyle test (yedek, USB kopyası, geri yükleme, kapanışta yedek)
+        run: npx playwright test -c playwright.pencere.config.ts --trace off
+        env:
+          KAF_ELECTRON_EXE: ${{ github.workspace }}\dist-desktop\win-unpacked\KAF.exe
+      - name: Kurulum dosyasıyla gerçek kurulum, açılış denetimi ve kaldırma
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist-desktop\KAF-Kurulum-*.exe | Select-Object -First 1
+          Write-Host "Kurulum: $($setup.Name) $([math]::Round($setup.Length / 1MB)) MB"
+          Start-Process $setup.FullName -ArgumentList "/S" -Wait
+          $exe = Get-ChildItem (Join-Path $env:LOCALAPPDATA "Programs") -Recurse -Filter KAF.exe | Select-Object -First 1
+          if (-not $exe) { throw "Kurulan program bulunamadı" }
+          Write-Host "Kuruldu: $($exe.FullName)"
+          $env:KAF_SMOKE_TEST = "1"
+          $env:KAF_DATA_DIR = Join-Path $env:RUNNER_TEMP "kaf-duman"
+          $p = Start-Process $exe.FullName -PassThru -Wait
+          Get-Content (Join-Path $env:KAF_DATA_DIR "gunluk\program.txt") | Where-Object { $_ -notmatch "\[pg\]" }
+          if ($p.ExitCode -ne 0) { throw "Açılış denetimi başarısız ($($p.ExitCode))" }
+          $uninstall = Get-ChildItem $exe.DirectoryName -Filter "Uninstall*.exe" | Select-Object -First 1
+          Start-Process $uninstall.FullName -ArgumentList "/S" -Wait
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KAF-Windows-Kurulum
+          path: dist-desktop/KAF-Kurulum-*.exe
+          retention-days: 30
+          if-no-files-found: error
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: masaustu-windows-sonuclari
+          path: |
+            test-results/
+            ${{ runner.temp }}/kaf-duman/gunluk/
           retention-days: 7
 
   image:

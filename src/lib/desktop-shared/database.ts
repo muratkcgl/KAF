@@ -1,4 +1,7 @@
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import pg from "pg";
 import { runMigrations } from "../server/migrations";
 
@@ -27,37 +30,85 @@ export interface RunningDb {
   appUrl: string;
 }
 
-type EmbeddedCtor = new (o: Record<string, unknown>) => { initialise(): Promise<void>; start(): Promise<void>; stop(): Promise<void> };
+type EmbeddedCtor = new (o: Record<string, unknown>) => { initialise(): Promise<void> };
+interface PgBinaries { pg_ctl: string; initdb: string; postgres: string }
 
 async function embedded(): Promise<EmbeddedCtor> {
   const m = (await import("embedded-postgres")) as unknown as { default: EmbeddedCtor };
   return m.default;
 }
 
+/** Programla gelen PostgreSQL dosyaları (işletim sistemine göre ayrı pakette). */
+const PG_PACKAGES: Record<string, string> = {
+  "win32-x64": "@embedded-postgres/windows-x64",
+  "linux-x64": "@embedded-postgres/linux-x64",
+  "darwin-arm64": "@embedded-postgres/darwin-arm64",
+  "darwin-x64": "@embedded-postgres/darwin-x64",
+};
+async function pgBinaries(): Promise<PgBinaries> {
+  const key = `${process.platform}-${process.arch}`;
+  const pkg = PG_PACKAGES[key];
+  if (!pkg) throw new Error(`Bu işletim sistemi desteklenmiyor (${key})`);
+  return (await import(pkg)) as PgBinaries;
+}
+
+function run(file: string, args: string[]): Promise<{ code: number; out: string }> {
+  return new Promise((resolve) => {
+    execFile(file, args, { windowsHide: true, timeout: 180_000, env: { ...process.env, LC_MESSAGES: "C" } }, (err, stdout, stderr) => {
+      const code = err ? (typeof (err as { code?: unknown }).code === "number" ? (err as { code: number }).code : 1) : 0;
+      resolve({ code, out: `${stdout}${stderr}`.trim() });
+    });
+  });
+}
+
 function url(user: string, password: string, port: number, db: string): string {
   return `postgres://${user}:${encodeURIComponent(password)}@127.0.0.1:${port}/${db}`;
 }
 
-/** Veritabanını başlatır; klasör boşsa önce oluşturur (initdb). */
+/**
+ * Veritabanını başlatır; klasör boşsa önce oluşturur (initdb). Başlatma ve durdurma pg_ctl ile yapılır:
+ * durdurma "fast" kipte, yani temiz kapanıştır (Windows'ta da süreç zorla öldürülmez); kapanış yedeği bu yüzden tutarlıdır.
+ * pg_ctl, Windows'ta yönetici hesabıyla da kısıtlı yetkiyle çalıştırır.
+ */
 export async function startDatabase(o: { dir: string; port: number; secrets: DbSecrets; init: boolean; log?: (m: string) => void }): Promise<RunningDb> {
-  const Embedded = await embedded();
-  const pgInst = new Embedded({
-    databaseDir: o.dir,
-    port: o.port,
-    user: "postgres",
-    password: o.secrets.superPassword,
-    authMethod: "scram-sha-256",
-    persistent: true,
-    initdbFlags: ["--encoding=UTF8", "--locale=C"],
-    postgresFlags: ["-c", "listen_addresses=127.0.0.1", "-c", "max_connections=30"],
-    onLog: (m: string) => o.log?.(String(m)),
-    onError: (m: unknown) => o.log?.(`HATA ${String(m)}`),
-  });
-  if (o.init) await pgInst.initialise();
-  await pgInst.start();
+  const bin = await pgBinaries();
+  if (o.init) {
+    const Embedded = await embedded();
+    await new Embedded({
+      databaseDir: o.dir,
+      port: o.port,
+      user: "postgres",
+      password: o.secrets.superPassword,
+      authMethod: "scram-sha-256",
+      persistent: true,
+      initdbFlags: ["--encoding=UTF8", "--locale=C"],
+      onLog: (m: string) => o.log?.(String(m)),
+      onError: (m: unknown) => o.log?.(`HATA ${String(m)}`),
+    }).initialise();
+  }
+  // Program bir önceki seferde beklenmedik kapandıysa veritabanı açık kalmış olabilir: önce temizce kapatılır.
+  if ((await run(bin.pg_ctl, ["status", "-D", o.dir])).code === 0) {
+    o.log?.("Önceki oturumdan açık kalan veritabanı kapatılıyor");
+    await run(bin.pg_ctl, ["stop", "-D", o.dir, "-m", "fast", "-w", "-t", "120"]);
+  }
+  const logFile = path.join(path.dirname(o.dir), "veritabani-gunluk.txt");
+  const opts = `-p ${o.port} -c listen_addresses=127.0.0.1 -c max_connections=30`;
+  const started = await run(bin.pg_ctl, ["start", "-D", o.dir, "-w", "-t", "120", "-l", logFile, "-o", opts]);
+  o.log?.(started.out);
+  if (started.code !== 0) {
+    const tail = await readFile(logFile, "utf8").then((t) => t.split("\n").slice(-15).join("\n"), () => "");
+    throw new Error(`Veritabanı başlatılamadı: ${started.out}\n${tail}`);
+  }
+  let stopped = false;
   return {
     port: o.port,
-    stop: () => pgInst.stop(),
+    stop: async () => {
+      if (stopped) return;
+      const r = await run(bin.pg_ctl, ["stop", "-D", o.dir, "-m", "fast", "-w", "-t", "120"]);
+      o.log?.(r.out);
+      if (r.code !== 0 && (await run(bin.pg_ctl, ["status", "-D", o.dir])).code === 0) throw new Error(`Veritabanı durdurulamadı: ${r.out}`);
+      stopped = true;
+    },
     superUrl: (db = "postgres") => url("postgres", o.secrets.superPassword, o.port, db),
     ownerUrl: url("kaf_owner", o.secrets.ownerPassword, o.port, "kaf"),
     appUrl: url("kaf_app", o.secrets.appPassword, o.port, "kaf"),

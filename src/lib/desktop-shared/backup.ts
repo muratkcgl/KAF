@@ -1,11 +1,14 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { mkdir, mkdtemp, open, readdir, rename, rm, stat, unlink } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, open, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
 import * as tar from "tar";
 import { unwrapKey } from "./keywrap";
+import { listBackupFiles } from "./backup-info";
+
+export { listBackupFiles, readUsbCopyInfo } from "./backup-info";
 
 /**
  * Masaüstü yedeği. Program kapanırken (veritabanı durdurulduktan sonra) veri klasörü olduğu gibi arşivlenir; durdurulmuş
@@ -170,14 +173,24 @@ export async function pruneBackups(backupDir: string): Promise<string[]> {
   return removed;
 }
 
-/** Yedekler, en yeni önce. */
-export async function listBackupFiles(backupDir: string): Promise<{ name: string; bytes: number; createdAt: Date }[]> {
-  const names = await readdir(backupDir).catch(() => [] as string[]);
-  const out = [];
-  for (const n of names.filter((x) => /^KAF-yedek-\d{8}T\d{6}Z\.kafyedek$/.test(x)).sort().reverse()) {
-    const s = await stat(path.join(backupDir, n));
-    const t = n.slice(10, 26);
-    out.push({ name: n, bytes: s.size, createdAt: new Date(`${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6, 8)}T${t.slice(9, 11)}:${t.slice(11, 13)}:${t.slice(13, 15)}Z`) });
+/** En son yedeği seçilen klasöre (USB bellek) kopyalar; kopyanın özeti kaynakla karşılaştırılır. */
+export async function copyLatestBackup(backupDir: string, targetDir: string): Promise<{ file: string }> {
+  const latest = (await listBackupFiles(backupDir))[0];
+  if (!latest) throw new Error("Henüz yedek yok. Önce \"Şimdi yedek al\" ile yedek alın.");
+  const src = path.join(backupDir, latest.name);
+  const dst = path.join(targetDir, latest.name);
+  await copyFile(src, dst);
+  const [a, b] = await Promise.all([fileSha256(src), fileSha256(dst)]);
+  if (a !== b) {
+    await unlink(dst).catch(() => {});
+    throw new Error("Kopya doğrulanamadı (USB bellek dolu veya arızalı olabilir). Başka bir USB bellek deneyin.");
   }
-  return out;
+  await writeFile(path.join(backupDir, "usb-kopya.json"), JSON.stringify({ at: new Date().toISOString(), target: dst }));
+  return { file: dst };
+}
+
+async function fileSha256(file: string): Promise<string> {
+  const h = createHash("sha256");
+  await pipeline(createReadStream(file), h);
+  return h.digest("hex");
 }

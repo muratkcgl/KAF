@@ -1,3 +1,4 @@
+import { isDesktopApp } from "@/lib/server/config";
 import { ActionForm } from "@/components/ActionForm";
 import { StepUpBox } from "@/components/StepUpBox";
 import { hasCapability } from "@/lib/server/authz/roles";
@@ -25,6 +26,7 @@ const EXPENSE_TYPES: [string, string][] = [
 
 export default async function ExpensesPage() {
   const actor = await requireActor();
+  const desktop = isDesktopApp();
   const authority = await currentAuthority();
   const canRecord = hasCapability(authority, "fon_yonetimi") || hasCapability(authority, "odeme_kontrolu");
   const canVerify = hasCapability(authority, "islem_dogrulama");
@@ -116,7 +118,7 @@ export default async function ExpensesPage() {
                   <td>{TRADE_STATUS_NAMES[e.status] ?? e.status}{e.decision_reason && <><br /><span className="muted">{e.decision_reason}</span></>}</td>
                   <td>
                     {e.evidence_file_id && <a href={`/dosya/${e.evidence_file_id}`} target="_blank" rel="noopener">Belge</a>}
-                    {e.status === "onay_bekliyor" && canVerify && e.created_by !== actor.userId && (
+                    {e.status === "onay_bekliyor" && canVerify && (desktop || e.created_by !== actor.userId) && (
                       <>
                         <ActionForm action={decideExpenseAction.bind(null, e.id, "onay")} submitLabel="Onayla" />
                         <ActionForm action={decideExpenseAction.bind(null, e.id, "red")} submitLabel="Reddet" danger>
@@ -147,7 +149,7 @@ export default async function ExpensesPage() {
                   <td>{i.created_by_name}<br /><span className="muted">{i.approver_name ?? "–"}</span></td>
                   <td>{TRADE_STATUS_NAMES[i.status] ?? i.status}</td>
                   <td>
-                    {i.status === "onay_bekliyor" && canVerify && i.created_by !== actor.userId && (
+                    {i.status === "onay_bekliyor" && canVerify && (desktop || i.created_by !== actor.userId) && (
                       <>
                         <ActionForm action={decideIncomeAction.bind(null, i.id, "onay")} submitLabel="Onayla" />
                         <ActionForm action={decideIncomeAction.bind(null, i.id, "red")} submitLabel="Reddet" danger>

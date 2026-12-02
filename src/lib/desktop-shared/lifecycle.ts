@@ -101,7 +101,6 @@ export interface RestoreResult {
  * Mevcut veritabanı bu sırada çalışmıyor olmalıdır.
  */
 export async function restoreBackup(base: string, file: string, password: string, o: { port: number; migrationsDir: string; log?: (m: string) => void }): Promise<RestoreResult> {
-  const L = layout(base);
   const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
   const work = path.join(base, `geri-yukleme-${stamp}`);
   let header: BackupHeader | null = null;

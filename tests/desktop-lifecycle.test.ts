@@ -123,4 +123,15 @@ describe.skipIf(isRoot)("Masaüstü yaşam döngüsü (senaryo 20, masaüstü)",
     expect(chain.n).toBe(0);
     await close(false);
   });
+
+  it("program beklenmedik kapanıp veritabanı açık kalırsa, sonraki açılışta temizce kapatılıp yeniden açılır", async () => {
+    await open();
+    await closePool();
+    opened = null; // durdurulmadı: çöken program gibi
+    const o = await open();
+    expect(o.firstRun).toBe(false);
+    expect(await memberNames()).toEqual(["Ali Kuzen", "Murat Yönetici"]);
+    const file = await close(true);
+    expect(file).toBeTruthy();
+  });
 });

@@ -111,10 +111,13 @@ export async function bankBalanceAction(_prev: R, form: FormData): Promise<R> {
 }
 
 export async function closeMonthAction(_prev: R, form: FormData): Promise<R> {
-  return runAction(async () => {
-    const month = field(form, "month");
+  const month = field(form, "month");
+  const r = await runAction(async () => {
     await closeMonth(await requireActor(), month);
     revalidatePath("/masaustu/ay-sonu");
-    return { status: "ok", message: `${month} ayı kapandı. Üyelerin PDF'lerini aşağıdan indirip WhatsApp'tan gönderebilirsiniz.` };
+    return { status: "ok" as const, message: "" };
   });
+  if (r.status !== "ok") return r;
+  // Kapanınca form ekrandan kalktığı için bilgi, sayfanın üstünde gösterilir.
+  redirect(`/masaustu/ay-sonu?kapandi=${encodeURIComponent(month)}`);
 }

@@ -36,7 +36,7 @@ async function DesktopEntry() {
   if (!s.setupDone) {
     return (
       <main className="dar">
-        <h1>KAF'a hoş geldiniz</h1>
+        <h1>KAF&apos;a hoş geldiniz</h1>
         <div className="kart">
           <p>Program ilk kez açılıyor. Fonu yönetecek kişinin adını ve programa giriş şifresini belirleyin.</p>
           <ActionForm action={setupAction} submitLabel="Kurulumu tamamla" resetOnSuccess={false}>
