@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 /** Masaüstü programında açılmayan (çok kullanıcılı/internet) sayfalar. */
 const DESKTOP_BLOCKED = [
-  /^\/(davet|basvuru|oylama|devir|panel|guvenlik|cekim|yatirimlar|duzeltmeler|limitler|para-yatirma|alim-satim|fiyatlar|fiziki-altin|ekstre|uyeler|cevrimdisi)(\/|$)/,
+  /^\/(davet|basvuru|oylama|devir|panel|guvenlik|cekim|yatirimlar|duzeltmeler|para-yatirma|alim-satim|fiyatlar|fiziki-altin|ekstre|uyeler|cevrimdisi)(\/|$)/,
   /^\/giris\/dogrulama/,
   /^\/yonetim\/(davetler|basvurular)/,
   /^\/kapanis(\/[^/]+)?\/?$/,

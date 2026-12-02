@@ -5,6 +5,7 @@ import { LIMIT_NAMES, limitOverview } from "@/lib/server/finance/limits";
 import { formatTl } from "@/lib/server/finance/money";
 import { currentAuthority, requireActor } from "@/lib/web/auth";
 import { formatDateTime } from "@/lib/web/format";
+import { isDesktopApp } from "@/lib/server/config";
 import { setLimitAction } from "../actions/operations";
 
 export const metadata = { title: "İşlem limitleri" };
@@ -19,7 +20,8 @@ export default async function LimitsPage() {
       <h1>İşlem başına üst limitler</h1>
       <p className="muted">
         Bir işlemin tutarı, onaylandığı anda geçerli limiti aşıyorsa işlem reddedilir; büyük işlemler bölünerek yapılır. Limit değişikliği gerekçe ister
-        ve kaydedildikten en erken 24 saat sonra yürürlüğe girer; bu sürede eski limit geçerlidir ve değişiklik bütün üyelere görünür.
+        ve kaydedildikten en erken 24 saat sonra yürürlüğe girer; bu sürede eski limit geçerlidir ve değişiklik{" "}
+        {isDesktopApp() ? "değişiklik geçmişine ve aşağıdaki listeye yazılır." : "bütün üyelere görünür."}
       </p>
       {canSet && <StepUpBox actor={actor} />}
 

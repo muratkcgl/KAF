@@ -95,6 +95,7 @@ function DesktopShell({ loggedIn, children }: { loggedIn: boolean; children: Rea
                 <Link href="/masaustu/ay-sonu">Ay sonu</Link>
                 <Link href="/raporlar">Raporlar</Link>
                 <Link href="/hesaplar">Hesaplar</Link>
+                <Link href="/limitler">Limitler</Link>
                 <Link href="/masaustu/yedek">Yedek</Link>
                 <Link href="/yonetim/denetim">Değişiklik geçmişi</Link>
                 <Link href="/masaustu/sifre">Şifre</Link>

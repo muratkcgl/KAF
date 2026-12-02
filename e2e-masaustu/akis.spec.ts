@@ -147,4 +147,15 @@ test("bir ayın tamamı: kurulum → üyeler → para → kur → banka bakiyesi
   // Bekleyenler bölümü kalkar; çekim listede gerekçesiyle görünür.
   await expect(page.getByRole("heading", { name: /Gün sonunu bekleyen/ })).toHaveCount(0);
   await expect(page.getByText(/Reddedildi \(Üye vazgeçti\)/)).toBeVisible();
+
+  // Limitler: masaüstünde de değiştirilebilir; yeni limit 24 saat sonra geçerli.
+  await page.goto("/limitler");
+  await expect(page.getByTestId("limitler")).toContainText("5.000,00");
+  await page.getByLabel("İşlem türü").selectOption("odeme");
+  await page.getByLabel("Yeni limit (TL)").fill("50000");
+  await page.getByLabel("Gerekçe").fill("Fon büyüdü");
+  await page.getByRole("button", { name: /Değişikliği kaydet/ }).click();
+  await expect(page.locator(".alert-ok")).toBeVisible();
+  await page.reload();
+  await expect(page.getByTestId("limitler")).toContainText(/50\.000,00 TL, .* itibarıyla/);
 });

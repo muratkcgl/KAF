@@ -14,6 +14,8 @@ import { advanceClockForTests, resetClockForTests } from "../src/lib/server/cloc
 import { processPending } from "../src/lib/server/finance/pending";
 import { getSnapshot } from "../src/lib/server/finance/nav";
 import { D } from "../src/lib/server/finance/money";
+import { limitAt, setLimit } from "../src/lib/server/finance/limits";
+import { now } from "../src/lib/server/clock";
 import type { Actor } from "../src/lib/server/actor";
 import { freshDatabase, META } from "./support/fixtures";
 
@@ -215,5 +217,17 @@ describe("Masaüstü: para çekme ve ayrılan üyeye ödeme", () => {
     // Fazladan ödeme yapılamaz; ayrılan üye için yeni çekim girilemez.
     await expect(recordPayout(actor, { withdrawalId: full, cashAccountId: tl, amount: "1", valueDate: day, evidence: null })).rejects.toThrow(/bulunamadı/);
     await expect(recordWithdrawal(actor, { memberId: members.b, kind: "kismi", amount: "1" })).rejects.toThrow(/aktif/);
+  });
+});
+
+describe("Masaüstü: işlem limitleri", () => {
+  it("yönetici limiti değiştirebilir; yeni limit ancak 24 saat sonra geçerli olur, o zamana kadar eski limit uygulanır", async () => {
+    const r = await setLimit(actor, "odeme", "50000", "Fon büyüdü, ayrılan üyeye tek ödeme");
+    expect(r.effectiveAt.getTime() - now().getTime()).toBeGreaterThanOrEqual(24 * 3600 * 1000 - 1000);
+    expect((await withDb((db) => limitAt(db, "odeme", now())))!.toFixed()).toBe("5000");
+    advanceClockForTests(24 * 3600 * 1000 + 60_000);
+    expect((await withDb((db) => limitAt(db, "odeme", now())))!.toFixed()).toBe("50000");
+    const actions = await withDb((db) => many<{ action: string }>(db, "select action from audit_log where action like 'limit%' order by seq"));
+    expect(actions.map((x) => x.action)).toEqual(["limit_degisikligi_kaydedildi"]);
   });
 });
