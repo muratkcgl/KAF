@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import pg from "pg";
 import { runMigrations } from "../server/migrations";
@@ -30,13 +31,7 @@ export interface RunningDb {
   appUrl: string;
 }
 
-type EmbeddedCtor = new (o: Record<string, unknown>) => { initialise(): Promise<void> };
 interface PgBinaries { pg_ctl: string; initdb: string; postgres: string }
-
-async function embedded(): Promise<EmbeddedCtor> {
-  const m = (await import("embedded-postgres")) as unknown as { default: EmbeddedCtor };
-  return m.default;
-}
 
 /** Programla gelen PostgreSQL dosyaları (işletim sistemine göre ayrı pakette). */
 const PG_PACKAGES: Record<string, string> = {
@@ -65,27 +60,32 @@ function url(user: string, password: string, port: number, db: string): string {
   return `postgres://${user}:${encodeURIComponent(password)}@127.0.0.1:${port}/${db}`;
 }
 
+/** Boş veritabanı klasörü oluşturur (initdb). Yönetici şifresi geçici, yalnızca bu kullanıcının okuyabildiği bir dosyayla verilir. */
+async function initDatabase(bin: PgBinaries, dir: string, superPassword: string, log?: (m: string) => void): Promise<void> {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "kaf-initdb-"));
+  const pwfile = path.join(tmp, "pw");
+  try {
+    await writeFile(pwfile, `${superPassword}\n`, { mode: 0o600 });
+    const r = await run(bin.initdb, [
+      `--pgdata=${dir}`, "--auth=scram-sha-256", "--username=postgres", `--pwfile=${pwfile}`,
+      "--encoding=UTF8", "--locale=C", "--lc-messages=C",
+    ]);
+    log?.(r.out);
+    if (r.code !== 0) throw new Error(`Veritabanı oluşturulamadı: ${r.out}`);
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+}
+
 /**
  * Veritabanını başlatır; klasör boşsa önce oluşturur (initdb). Başlatma ve durdurma pg_ctl ile yapılır:
  * durdurma "fast" kipte, yani temiz kapanıştır (Windows'ta da süreç zorla öldürülmez); kapanış yedeği bu yüzden tutarlıdır.
- * pg_ctl, Windows'ta yönetici hesabıyla da kısıtlı yetkiyle çalıştırır.
+ * pg_ctl ve initdb, Windows'ta yönetici hesabıyla da kısıtlı yetkiyle çalıştırır. (embedded-postgres paketinin yalnızca
+ * PostgreSQL dosyaları kullanılır; kendi kodu yüklenmez, çünkü kapanış sinyalinde süreci 5 saniyede sonlandırıyor.)
  */
 export async function startDatabase(o: { dir: string; port: number; secrets: DbSecrets; init: boolean; log?: (m: string) => void }): Promise<RunningDb> {
   const bin = await pgBinaries();
-  if (o.init) {
-    const Embedded = await embedded();
-    await new Embedded({
-      databaseDir: o.dir,
-      port: o.port,
-      user: "postgres",
-      password: o.secrets.superPassword,
-      authMethod: "scram-sha-256",
-      persistent: true,
-      initdbFlags: ["--encoding=UTF8", "--locale=C"],
-      onLog: (m: string) => o.log?.(String(m)),
-      onError: (m: unknown) => o.log?.(`HATA ${String(m)}`),
-    }).initialise();
-  }
+  if (o.init) await initDatabase(bin, o.dir, o.secrets.superPassword, o.log);
   // Program bir önceki seferde beklenmedik kapandıysa veritabanı açık kalmış olabilir: önce temizce kapatılır.
   if ((await run(bin.pg_ctl, ["status", "-D", o.dir])).code === 0) {
     o.log?.("Önceki oturumdan açık kalan veritabanı kapatılıyor");

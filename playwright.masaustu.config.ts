@@ -25,7 +25,8 @@ export default defineConfig({
     timezoneId: "Europe/Istanbul",
   },
   webServer: {
-    command: "npx tsx scripts/desktop-run.ts",
+    // Doğrudan node: kapanış sinyali programa ulaşır, veritabanı temizce durur.
+    command: "node --import tsx scripts/desktop-run.ts",
     url: `http://127.0.0.1:${PORT}/giris`,
     // Belirteçsiz istek 403 alır; Playwright 403'ü "açıldı" sayar.
     reuseExistingServer: false,
