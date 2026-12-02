@@ -17,8 +17,8 @@ export default async function DesktopPricePage() {
       <section className="kart">
         <h2>Fiyat gir</h2>
         <p className="muted">
-          Bankanın <strong>alış</strong> fiyatını girin (fonun elindekini o an satsa alacağı fiyat). Fon değeri her gün için o günün
-          17:30&apos;a kadar girilen son fiyatıyla hesaplanır. Fonda olmayan varlık için fiyat girmeniz gerekmez.
+          Bankanın <strong>alış</strong> fiyatını girin (fonun elindekini o an satsa alacağı fiyat). Fon değeri her gün için o güne girilen
+          fiyatlardan saati en geç olanla hesaplanır. Fonda olmayan varlık için fiyat girmeniz gerekmez.
         </p>
         <ActionForm action={enterPriceAction} submitLabel="Fiyatı kaydet">
           <div className="form-satir">
