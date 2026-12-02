@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -56,6 +56,20 @@ function run(file: string, args: string[]): Promise<{ code: number; out: string 
   });
 }
 
+/**
+ * "pg_ctl start" için: veritabanı süreci pg_ctl'in çıktı kanallarını devralır ve açık kalır (Windows'ta);
+ * çıktı beklenirse komut hiç bitmemiş görünür. Bu yüzden çıktı alınmaz, yalnızca pg_ctl'in kendi çıkışı beklenir
+ * (ayrıntı veritabanı günlüğündedir).
+ */
+function runDetached(file: string, args: string[]): Promise<number> {
+  return new Promise((resolve) => {
+    const child = spawn(file, args, { windowsHide: true, stdio: "ignore", env: { ...process.env, LC_MESSAGES: "C" } });
+    const t = setTimeout(() => { child.kill(); resolve(124); }, 180_000);
+    child.on("error", () => { clearTimeout(t); resolve(1); });
+    child.on("exit", (code) => { clearTimeout(t); resolve(code ?? 1); });
+  });
+}
+
 function url(user: string, password: string, port: number, db: string): string {
   return `postgres://${user}:${encodeURIComponent(password)}@127.0.0.1:${port}/${db}`;
 }
@@ -93,12 +107,12 @@ export async function startDatabase(o: { dir: string; port: number; secrets: DbS
   }
   const logFile = path.join(path.dirname(o.dir), "veritabani-gunluk.txt");
   const opts = `-p ${o.port} -c listen_addresses=127.0.0.1 -c max_connections=30`;
-  const started = await run(bin.pg_ctl, ["start", "-D", o.dir, "-w", "-t", "120", "-l", logFile, "-o", opts]);
-  o.log?.(started.out);
-  if (started.code !== 0) {
+  const started = await runDetached(bin.pg_ctl, ["start", "-D", o.dir, "-w", "-t", "120", "-l", logFile, "-o", opts]);
+  if (started !== 0) {
     const tail = await readFile(logFile, "utf8").then((t) => t.split("\n").slice(-15).join("\n"), () => "");
-    throw new Error(`Veritabanı başlatılamadı: ${started.out}\n${tail}`);
+    throw new Error(`Veritabanı başlatılamadı (pg_ctl ${started})\n${tail}`);
   }
+  o.log?.("veritabanı başladı");
   let stopped = false;
   return {
     port: o.port,

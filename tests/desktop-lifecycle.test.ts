@@ -58,7 +58,7 @@ afterAll(async () => {
   await close(false);
 });
 
-describe.skipIf(isRoot)("Masaüstü yaşam döngüsü (senaryo 20, masaüstü)", () => {
+describe.skipIf(isRoot)("Masaüstü yaşam döngüsü (senaryo 20, masaüstü)", { timeout: 180_000 }, () => {
   let backupFile: string;
 
   it("ilk açılışta veritabanı kurulur; kurulum yapılır; kapanışta şifreli yedek alınır", async () => {
