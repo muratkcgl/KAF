@@ -1,0 +1,44 @@
+# Windows kurulum dosyası (setup.exe): "npm run desktop:dist" (Windows'ta; CI'da windows-latest).
+appId: tr.kaf.masaustu
+productName: KAF
+copyright: Kuzen Atılım Fonu
+# Program dosyaları tek arşive gömülmez: Next.js sunucusu ve gömülü PostgreSQL ayrı süreç olarak dosyalardan çalışır.
+asar: false
+npmRebuild: false
+afterPack: desktop/after-pack.cjs
+directories:
+  output: dist-desktop
+  buildResources: desktop/build
+extraMetadata:
+  main: desktop/dist/main.cjs
+files:
+  - package.json
+  - next.config.ts
+  - tsconfig.json
+  - desktop/dist/**
+  # Nokta ile başlayan klasörleri electron-builder kendiliğinden almaz; derlenmiş Next.js açıkça eklenir.
+  - from: .next
+    to: .next
+    filter: ["**/*", "!cache/**", "!dev/**", "!trace*"]
+  - public/**
+  - db/migrations/**
+  - assets/**
+  # Çalışırken okunan veri dosyası (yaygın şifreler listesi).
+  - src/lib/server/data/*.txt
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  # İmzasız: Windows ilk açılışta "Windows bilgisayarınızı korudu" uyarısı gösterir ("Ek bilgi" → "Yine de çalıştır").
+  signAndEditExecutable: true
+nsis:
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: KAF
+  artifactName: KAF-Kurulum-${version}.exe
+  # Veriler ayrı klasörde (%APPDATA%\KAF Veri); kaldırma onlara dokunmaz.
+  deleteAppDataOnUninstall: false
+linux:
+  target: [dir]

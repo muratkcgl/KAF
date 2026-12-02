@@ -52,3 +52,5 @@ pre.json { white-space: pre-wrap; word-break: break-word; font-size: .8rem; marg
 .sag { text-align: right; font-variant-numeric: tabular-nums; }
 .kucuk { font-size: .85rem; }
 details > summary { cursor: pointer; color: var(--brand-2); }
+.buyuk { font-size: 1.8rem; font-weight: 700; }
+.ic-kart { margin: 0.75rem 0; } .hata { color: #b00020; }

@@ -1,3 +1,4 @@
+import { tekKullanici } from "../desktop/mode";
 import { randomInt } from "node:crypto";
 import { z } from "zod";
 import { audit } from "../audit";
@@ -18,7 +19,7 @@ import { freezeNav } from "./nav";
 import { unitsForContribution } from "./units";
 
 const ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
-function referenceCode(): string {
+export function referenceCode(): string {
   let s = "";
   for (let i = 0; i < 8; i++) s += ALPHABET[randomInt(ALPHABET.length)];
   return `KAF-${s.slice(0, 4)}-${s.slice(4)}`;
@@ -251,7 +252,18 @@ export async function confirmDeposit(
   if (raw.valueDate > todayIstanbul()) throw new KafError("tarih", "Valör tarihi gelecekte olamaz.");
   const amount = parseAmount(raw.actualAmount, 2, "Bankaya geçen tutar");
   const bankRef = z.string().trim().max(120).optional().parse(raw.bankReference);
-  return withTx(async (db) => {
+  return withTx((db) => confirmDepositIn(db, actor, noticeId, { valueDate: raw.valueDate, amount, bankRef, statementLineId: raw.statementLineId ?? null }));
+}
+
+/** Bildirimi onaylar ve birime çevirir; çağıranın veritabanı işlemi içinde çalışır. */
+export async function confirmDepositIn(
+  db: Db,
+  actor: Actor,
+  noticeId: string,
+  raw: { valueDate: string; amount: Dec; bankRef?: string; statementLineId: string | null },
+): Promise<UnitizeOutcome> {
+  const { amount, bankRef } = raw;
+  {
     await requireCapability(db, actor, "odeme_kontrolu");
     await requireStepUp(db, actor);
     await lockFinance(db);
@@ -262,14 +274,14 @@ export async function confirmDeposit(
       [noticeId],
     );
     if (!n || n.status !== "bildirildi") throw new KafError("bulunamadi", "Onay bekleyen bildirim bulunamadı.");
-    if (n.member_user_id === actor.userId || n.created_by === actor.userId) throw new KafError("kendi_islemi", "Kendi para yatırma bildiriminizi onaylayamazsınız.");
+    if ((n.member_user_id === actor.userId || n.created_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi para yatırma bildiriminizi onaylayamazsınız.");
     await requireOpenPeriod(db, raw.valueDate);
     await requireOwnershipForInflow(db, n.custody_account_id);
     const min = await minContributionAt(db, n.created_at);
     if (amount.lt(min)) {
       throw new KafError("alt_sinir", `Bankaya geçen tutar, bildirim anındaki ${formatTl(min)} TL alt sınırın altında. Birime çevrilemez; gerekçe yazarak reddedin (iade para çekme modülünde yapılır).`);
     }
-    const lineId = await statementLineForConfirmation(db, n.custody_account_id, amount, raw.valueDate, raw.statementLineId ?? null);
+    const lineId = await statementLineForConfirmation(db, n.custody_account_id, amount, raw.valueDate, raw.statementLineId);
     await db.query(
       `insert into deposit_confirmations (deposit_notice_id, decision, value_date, actual_amount, bank_reference, decided_by, decided_at, statement_line_id)
        values ($1, 'onay', $2, $3, $4, $5, $6, $7)`,
@@ -284,7 +296,7 @@ export async function confirmDeposit(
     });
     await notify(db, n.member_user_id, { kind: "odeme", title: "Ödemeniz onaylandı", body: `${formatTl(amount)} TL, valör ${raw.valueDate}.`, email: true });
     return unitizeDeposit(db, n.id, actor.userId);
-  });
+  }
 }
 
 export async function rejectDeposit(actor: Actor, noticeId: string, rawReason: string): Promise<void> {
@@ -298,7 +310,7 @@ export async function rejectDeposit(actor: Actor, noticeId: string, rawReason: s
       [noticeId],
     );
     if (!n) throw new KafError("bulunamadi", "Onay bekleyen bildirim bulunamadı.");
-    if (n.member_user_id === actor.userId || n.created_by === actor.userId) throw new KafError("kendi_islemi", "Kendi bildiriminizi sonuçlandıramazsınız.");
+    if ((n.member_user_id === actor.userId || n.created_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi bildiriminizi sonuçlandıramazsınız.");
     await db.query(
       "insert into deposit_confirmations (deposit_notice_id, decision, reason, decided_by, decided_at) values ($1, 'red', $2, $3, $4)",
       [n.id, reason, actor.userId, now()],

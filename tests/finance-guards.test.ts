@@ -104,7 +104,7 @@ describe("finansal kayıtlar veritabanı seviyesinde korunur", () => {
     await expect(withDb((db) => db.query("update prices set status = 'onaylandi' where id = $1", [priceId]))).rejects.toThrow(/ikinci kişi onayı/);
     await expect(
       withDb((db) => db.query("insert into approvals (subject_type, subject_id, subject_created_by, approver_id, decision) values ('price', $1, $2, $2, 'onay')", [priceId, fund.admin.user.userId])),
-    ).rejects.toThrow(/check constraint/);
+    ).rejects.toThrow(/kendi işlemini onaylayamaz/);
     await stepUp(fund.admin);
     const tradeId = await createTrade(fund.admin.actor, { side: "alim", assetAccountId: fund.goldAccount, cashAccountId: fund.tryAccount, quantity: "0,01", grossAmount: "41", valueDate: d[3]!, evidence: evidence() });
     await expect(withDb((db) => db.query("update trades set status = 'reddedildi', quantity = 5 where id = $1", [tradeId]))).rejects.toThrow(/KAF/);

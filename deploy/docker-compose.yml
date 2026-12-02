@@ -1,5 +1,13 @@
-# Deneme ortamı (Aşama 1-5). Sunucu sağlayıcısı henüz seçilmedi; bu dosya hazır bekler.
-# Gizli değerler .env dosyasında tutulur (depoya girmez).
+# KAF sunucu kurulumu (deneme ve canlı ortam aynı dosyayı kullanır; farkı .env dosyasındadır).
+# Gizli değerler .env dosyasında tutulur (depoya girmez). Kurulum adımları: README, "Aşama 6".
+#
+# Kapsayıcılar:
+#   db       PostgreSQL 17 (dışarıya port açmaz)
+#   app      web uygulaması (yalnızca Caddy üzerinden erişilir)
+#   worker   saatlik şifreli yedek, günlük uzak kopya, e-posta ve telefon bildirimi gönderimi
+#   clamav   yüklenen dosyalar için virüs taraması
+#   caddy    HTTPS (Let's Encrypt sertifikası kendiliğinden alınır ve yenilenir)
+#   uptime   Uptime Kuma: /saglik adresini izler, sorun olursa e-posta/Telegram ile haber verir
 services:
   db:
     image: postgres:17
@@ -8,28 +16,85 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?}
     volumes:
       - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 10s
+      retries: 10
+
   app:
     build: ..
     restart: unless-stopped
-    depends_on: [db]
-    environment:
+    depends_on:
+      db: { condition: service_healthy }
+      clamav: { condition: service_started }
+    environment: &appenv
       DATABASE_URL: postgres://kaf_app:${KAF_APP_DB_PASSWORD:?}@db:5432/kaf
-      KAF_ENV: deneme
+      KAF_ENV: ${KAF_ENV:?}
       KAF_ENCRYPTION_KEY: ${KAF_ENCRYPTION_KEY:?}
-      KAF_BASE_URL: https://deneme.kuzenatilimfonu.com.tr
+      KAF_BASE_URL: https://${KAF_DOMAIN:?}
       KAF_TRUSTED_PROXY_HOPS: "1"
       KAF_FILES_DIR: /data/files
+      KAF_CLAMAV_HOST: clamav
+      KAF_CLAMAV_PORT: "3310"
+      KAF_VAPID_PUBLIC_KEY: ${KAF_VAPID_PUBLIC_KEY:-}
+      KAF_BACKUP_EXPECTED: "1"
     volumes:
       - files:/data/files
+
+  worker:
+    build: ..
+    restart: unless-stopped
+    command: ["node_modules/.bin/tsx", "scripts/worker.ts"]
+    healthcheck: { disable: true }
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      <<: *appenv
+      # Yedek için tablo sahibi rolü gerekir (tüm tabloları tutarlı anlık görüntüyle okur).
+      DATABASE_OWNER_URL: postgres://kaf_owner:${KAF_OWNER_DB_PASSWORD:?}@db:5432/kaf
+      KAF_BACKUP_DIR: /data/backups
+      KAF_BACKUP_PUBLIC_KEY_FILE: /run/kaf/yedek-acik-anahtar.pem
+      KAF_BACKUP_OFFSITE_CMD: ${KAF_BACKUP_OFFSITE_CMD:-}
+      KAF_SMTP_URL: ${KAF_SMTP_URL:-}
+      KAF_MAIL_FROM: ${KAF_MAIL_FROM:-}
+      KAF_VAPID_PUBLIC_KEY: ${KAF_VAPID_PUBLIC_KEY:-}
+      KAF_VAPID_PRIVATE_KEY: ${KAF_VAPID_PRIVATE_KEY:-}
+      KAF_VAPID_SUBJECT: ${KAF_VAPID_SUBJECT:-}
+    volumes:
+      - files:/data/files:ro
+      - backups:/data/backups
+      # Yalnızca AÇIK anahtar sunucuda durur; gizli anahtar sunucuya hiç konmaz.
+      - ./yedek-acik-anahtar.pem:/run/kaf/yedek-acik-anahtar.pem:ro
+
+  clamav:
+    image: clamav/clamav:stable
+    restart: unless-stopped
+    volumes:
+      - clamdb:/var/lib/clamav
+
   caddy:
     image: caddy:2
     restart: unless-stopped
     ports: ["80:80", "443:443"]
+    environment:
+      KAF_DOMAIN: ${KAF_DOMAIN:?}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddydata:/data
     depends_on: [app]
+
+  uptime:
+    image: louislam/uptime-kuma:1
+    restart: unless-stopped
+    # Yönetim arayüzü yalnızca sunucunun kendisinden açılır (SSH tüneliyle: ssh -L 3001:localhost:3001 sunucu).
+    ports: ["127.0.0.1:3001:3001"]
+    volumes:
+      - uptimedata:/app/data
+
 volumes:
   dbdata:
   caddydata:
   files:
+  backups:
+  clamdb:
+  uptimedata:

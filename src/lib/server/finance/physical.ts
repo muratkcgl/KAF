@@ -1,3 +1,4 @@
+import { tekKullanici } from "../desktop/mode";
 import { z } from "zod";
 import { audit } from "../audit";
 import { requireStepUp } from "../auth/session";
@@ -113,7 +114,7 @@ export async function decidePhysicalRate(actor: Actor, rateId: string, decision:
       [rateId],
     );
     if (!r) throw new KafError("bulunamadi", "Onay bekleyen oran bulunamadı.");
-    if (r.entered_by === actor.userId) throw new KafError("kendi_islemi", "Kendi girdiğiniz oranı onaylayamazsınız.");
+    if ((r.entered_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi girdiğiniz oranı onaylayamazsınız.");
     if (decision === "onay") {
       const last = await lastFrozenNavDate(db);
       if (last && r.effective_date <= last) throw new KafError("nav_kesin", "Bu oranın geçerlilik tarihine NAV kesinleşmiş; oran yeniden girilmeli.");
@@ -253,7 +254,7 @@ export async function decidePhysicalCount(actor: Actor, countId: string, decisio
       [countId],
     );
     if (!c) throw new KafError("bulunamadi", "Onay bekleyen sayım bulunamadı.");
-    if (c.counted_by === actor.userId) throw new KafError("kendi_islemi", "Kendi saydığınız sayımı onaylayamazsınız; ikinci kişi onaylamalı.");
+    if ((c.counted_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi saydığınız sayımı onaylayamazsınız; ikinci kişi onaylamalı.");
     let entryId: string | null = null;
     if (decision === "onay") {
       const lines = await many<{ type_id: string; name: string; system_quantity: string; counted_quantity: string }>(

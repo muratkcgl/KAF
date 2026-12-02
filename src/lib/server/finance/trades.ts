@@ -1,3 +1,4 @@
+import { tekKullanici } from "../desktop/mode";
 import { z } from "zod";
 import { audit } from "../audit";
 import { requireStepUp } from "../auth/session";
@@ -149,7 +150,7 @@ export async function approveTrade(actor: Actor, tradeId: string): Promise<void>
       [tradeId],
     );
     if (!t || t.status !== "onay_bekliyor") throw new KafError("bulunamadi", "Onay bekleyen işlem bulunamadı.");
-    if (t.created_by === actor.userId) throw new KafError("kendi_islemi", "Kendi girdiğiniz işlemi onaylayamazsınız.");
+    if ((t.created_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi girdiğiniz işlemi onaylayamazsınız.");
     const quantity = new D(t.quantity);
     const gross = new D(t.gross_amount);
     const fee = new D(t.fee_amount);
@@ -194,7 +195,7 @@ export async function rejectTrade(actor: Actor, tradeId: string, rawReason: stri
     await requireCapability(db, actor, "islem_dogrulama");
     const t = await maybeOne<{ id: string; created_by: string }>(db, "select id, created_by from trades where id = $1 and status = 'onay_bekliyor' for update", [tradeId]);
     if (!t) throw new KafError("bulunamadi", "Onay bekleyen işlem bulunamadı.");
-    if (t.created_by === actor.userId) throw new KafError("kendi_islemi", "Kendi işleminizi reddedemezsiniz; iptal edebilirsiniz.");
+    if ((t.created_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi işleminizi reddedemezsiniz; iptal edebilirsiniz.");
     await db.query(
       "insert into approvals (subject_type, subject_id, subject_created_by, approver_id, decision, reason, decided_at) values ('trade', $1, $2, $3, 'red', $4, $5)",
       [t.id, t.created_by, actor.userId, reason, now()],

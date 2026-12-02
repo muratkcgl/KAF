@@ -138,6 +138,14 @@ export const AUDIT_ACTION_NAMES: Record<string, string> = {
   yatirim_satisi_girildi: "Yatırım satışı girildi",
   yatirim_satildi: "Yatırım satıldı (deftere yazıldı)",
   yatirim_satisi_reddedildi: "Yatırım satışı reddedildi",
+  aylik_rapor_sunuldu: "Aylık rapor üye onayına sunuldu",
+  aylik_rapor_onaylandi: "Üye aylık raporu onayladı",
+  aylik_rapor_reddedildi: "Üye aylık raporu reddetti",
+  aylik_rapor_geri_cekildi: "Aylık rapor geri çekildi",
+  aylik_rapor_sessiz_onay: "Cevap süresi doldu, cevapsız üyeler onaylamış sayıldı",
+  donem_kapandi: "Dönem kapandı, rapor arşivlendi",
+  push_acildi: "Cihazda bildirimler açıldı",
+  push_kapatildi: "Cihazda bildirimler kapatıldı",
 };
 
 export const PROPOSAL_KIND_NAMES: Record<string, string> = {

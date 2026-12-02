@@ -8,6 +8,9 @@ import type { ActionData } from "@/components/ActionForm";
 import type { ActionResult } from "@/lib/web/action-result";
 import { requireActor } from "@/lib/web/auth";
 import { field, runAction } from "@/lib/web/run-action";
+import { requestMeta } from "@/lib/web/request";
+import { KafError } from "@/lib/server/errors";
+import { subscribePush, unsubscribePush } from "@/lib/server/push";
 
 type R = ActionResult<ActionData>;
 
@@ -57,4 +60,21 @@ export async function markReadAction(_prev: R): Promise<R> {
     revalidatePath("/");
     return { status: "ok" };
   });
+}
+
+// ---------------------------------------------------------------- PWA push bildirimleri
+
+export async function subscribePushAction(sub: unknown): Promise<{ ok: boolean; message: string }> {
+  try {
+    await subscribePush(await requireActor(), sub, (await requestMeta()).userAgent ?? null);
+    return { ok: true, message: "Bu cihazda bildirimler açıldı." };
+  } catch (e) {
+    if (e instanceof KafError) return { ok: false, message: e.message };
+    throw e;
+  }
+}
+
+export async function unsubscribePushAction(endpoint: string): Promise<{ ok: boolean; message: string }> {
+  await unsubscribePush(await requireActor(), String(endpoint).slice(0, 1000));
+  return { ok: true, message: "Bu cihazda bildirimler kapatıldı." };
 }

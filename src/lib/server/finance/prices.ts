@@ -1,3 +1,4 @@
+import { tekKullanici } from "../desktop/mode";
 import { z } from "zod";
 import { audit } from "../audit";
 import { requireActiveMember, requireCapability } from "../authz/roles";
@@ -34,10 +35,11 @@ export async function enterValuationPrice(
   const validAt = parseIstanbulDateTime(raw.validAt);
   if (validAt.getTime() > now().getTime() + 5 * 60_000) throw new KafError("tarih", "Gelecek zamanlı fiyat girilemez.");
   const reason = z.string().trim().min(3, "Fiyatın kaynağını ve gerekçesini yazın.").max(500).parse(raw.reason);
-  if (!raw.evidence) throw new KafError("belge", "Fiyatın görüldüğü ekranın görüntüsünü veya belgesini ekleyin.");
   return withTx(async (db) => {
     await requireCapability(db, actor, "manuel_fiyat_girisi");
-    const fileId = await storeFile(db, actor.userId, { ...raw.evidence!, purpose: "fiyat_belgesi" });
+    // Masaüstünde ekran görüntüsü isteğe bağlı (kaynak notu zorunlu); çok kullanıcılı biçimde zorunlu.
+    if (!raw.evidence && !(await tekKullanici(db))) throw new KafError("belge", "Fiyatın görüldüğü ekranın görüntüsünü veya belgesini ekleyin.");
+    const fileId = raw.evidence ? await storeFile(db, actor.userId, { ...raw.evidence, purpose: "fiyat_belgesi" }) : null;
     const priceDate = istanbulDate(validAt);
     const prev = await maybeOne<{ id: string; value: string }>(
       db,
@@ -72,7 +74,7 @@ export async function decidePrice(actor: Actor, priceId: string, decision: "onay
       [priceId],
     );
     if (!p) throw new KafError("bulunamadi", "Onay bekleyen fiyat bulunamadı.");
-    if (p.entered_by === actor.userId) throw new KafError("kendi_islemi", "Kendi girdiğiniz fiyatı onaylayamazsınız.");
+    if ((p.entered_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi girdiğiniz fiyatı onaylayamazsınız.");
     if (decision === "onay") await requireConsentIfDelegate(db, actor, consentKeys.approval("price", p.id));
     await db.query(
       "insert into approvals (subject_type, subject_id, subject_created_by, approver_id, decision, reason, decided_at) values ('price', $1, $2, $3, $4, $5, $6)",

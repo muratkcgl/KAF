@@ -1,3 +1,4 @@
+import { tekKullanici } from "../desktop/mode";
 import { z } from "zod";
 import { audit } from "../audit";
 import { requireStepUp } from "../auth/session";
@@ -301,7 +302,7 @@ export async function decideContribution(actor: Actor, id: string, decision: "on
       [id],
     );
     if (!c) throw new KafError("bulunamadi", "Onay bekleyen ek katkı bulunamadı.");
-    if (c.created_by === actor.userId) throw new KafError("kendi_islemi", "Kendi ek katkınızı onaylayamazsınız.");
+    if ((c.created_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi ek katkınızı onaylayamazsınız.");
     if (decision === "red") {
       await reject(db, actor, "investment_contribution", c.id, c.created_by, reason!);
       await db.query("update investment_contributions set status = 'reddedildi', decided_at = $2 where id = $1", [c.id, now()]);
@@ -402,8 +403,8 @@ export async function decideRefund(actor: Actor, id: string, decision: "onay" | 
       [id],
     );
     if (!r) throw new KafError("bulunamadi", "Onay bekleyen iade bulunamadı.");
-    if (r.created_by === actor.userId) throw new KafError("kendi_islemi", "Kendi girdiğiniz iadeyi onaylayamazsınız.");
-    if (r.member_user_id === actor.userId) throw new KafError("kendi_islemi", "Kendinize yapılan iadeyi onaylayamazsınız.");
+    if ((r.created_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi girdiğiniz iadeyi onaylayamazsınız.");
+    if ((r.member_user_id === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendinize yapılan iadeyi onaylayamazsınız.");
     if (decision === "red") {
       await reject(db, actor, "investment_refund", r.id, r.created_by, reason!);
       await db.query("update investment_refunds set status = 'reddedildi', decided_at = $2 where id = $1", [r.id, now()]);
@@ -498,7 +499,7 @@ export async function decidePurchase(actor: Actor, id: string, decision: "onay" 
       [id],
     );
     if (!p) throw new KafError("bulunamadi", "Onay bekleyen alım bulunamadı.");
-    if (p.created_by === actor.userId) throw new KafError("kendi_islemi", "Kendi girdiğiniz alımı onaylayamazsınız.");
+    if ((p.created_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi girdiğiniz alımı onaylayamazsınız.");
     if (decision === "red") {
       await reject(db, actor, "investment_purchase", p.id, p.created_by, reason!);
       await db.query("update investment_purchases set status = 'reddedildi', decided_at = $2 where id = $1", [p.id, now()]);
@@ -602,7 +603,7 @@ export async function decideValuation(actor: Actor, id: string, decision: "onay"
       db, "select id, investment_id, valuation_date, value::text, created_by from investment_valuations where id = $1 and status = 'onay_bekliyor' for update", [id],
     );
     if (!v) throw new KafError("bulunamadi", "Onay bekleyen değer tespiti bulunamadı.");
-    if (v.created_by === actor.userId) throw new KafError("kendi_islemi", "Kendi girdiğiniz değeri onaylayamazsınız.");
+    if ((v.created_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi girdiğiniz değeri onaylayamazsınız.");
     if (decision === "red") {
       await reject(db, actor, "investment_valuation", v.id, v.created_by, reason!);
       await db.query("update investment_valuations set status = 'reddedildi', decided_at = $2 where id = $1", [v.id, now()]);
@@ -679,7 +680,7 @@ export async function decideDisposal(actor: Actor, id: string, decision: "onay" 
       [id],
     );
     if (!d) throw new KafError("bulunamadi", "Onay bekleyen satış bulunamadı.");
-    if (d.created_by === actor.userId) throw new KafError("kendi_islemi", "Kendi girdiğiniz satışı onaylayamazsınız.");
+    if ((d.created_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi girdiğiniz satışı onaylayamazsınız.");
     if (decision === "red") {
       await reject(db, actor, "investment_disposal", d.id, d.created_by, reason!);
       await db.query("update investment_disposals set status = 'reddedildi', decided_at = $2 where id = $1", [d.id, now()]);

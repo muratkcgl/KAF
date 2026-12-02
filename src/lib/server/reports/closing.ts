@@ -1,3 +1,4 @@
+import { tekKullanici } from "../desktop/mode";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { audit } from "../audit";
@@ -108,7 +109,8 @@ export async function submitMonthlyReport(actor: Actor, rawMonth: string): Promi
     if (!data.bridge.balanced) throw new KafError("mutabakat", "NAV değişiminin kaynakları bitiş NAV'ına eşit değil; rapor sunulamaz.");
     const json = canonicalJson(data);
     const version = (await one<{ v: number }>(db, "select coalesce(max(version), 0)::int + 1 as v from monthly_reports where month = $1", [first])).v;
-    const pdf = await renderPdf(reportModel(data, "aylik"), { footerLines: [`Sürüm ${version}. Üye onayına sunuldu; henüz onaylanmadı.`] });
+    const single = await tekKullanici(db);
+    const pdf = await renderPdf(reportModel(data, "aylik"), { footerLines: [`Sürüm ${version}. ${single ? "Kapanış için hazırlandı; dönem henüz kapanmadı." : "Üye onayına sunuldu; henüz onaylanmadı."}`] });
     const pdfId = await storeFile(db, actor.userId, { data: pdf, originalName: `KAF-aylik-rapor-${month}-s${version}.pdf`, purpose: "aylik_rapor" });
     const at = now();
     const respondBy = new Date(at.getTime() + REPORT_RESPONSE_DAYS * DAY);
@@ -118,7 +120,8 @@ export async function submitMonthlyReport(actor: Actor, rawMonth: string): Promi
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
       [first, version, json, sha256(json), snap.id, pdfId, actor.userId, at, respondBy, SILENCE_COUNTS_AS_APPROVAL],
     );
-    const responders = await many<{ id: string; user_id: string }>(
+    // Masaüstü biçiminde üyeler programa girmez: cevap listesi boş kalır, dönemi fon yöneticisi kapatır.
+    const responders = single ? [] : await many<{ id: string; user_id: string }>(
       db, "select m.id, m.user_id from members m join users u on u.id = m.user_id where m.status = 'aktif' and u.status = 'aktif' order by m.id",
     );
     for (const m of responders) await db.query("insert into report_responders (report_id, member_id) values ($1, $2)", [r.id, m.id]);
@@ -266,6 +269,10 @@ export async function closePeriod(actor: Actor, reportId: string): Promise<void>
     }
     const lines = responses.map((x) => `${x.name}: ${x.decision === "onay" ? "onayladı" : "süre içinde cevap vermedi, onaylamış sayıldı"} (${x.responded_at?.toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })})`);
     const at = now();
+    if (!responses.length) {
+      const who = await one<{ full_name: string }>(db, "select full_name from users where id = $1", [actor.userId]);
+      lines.push(`Fon yöneticisi ${who.full_name} tarafından kapatıldı; rapor üyelere PDF olarak gönderilir.`);
+    }
     lines.push(`Sürüm ${r.version}. Dönem ${at.toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })} tarihinde kapatıldı. Rapor verisinin SHA-256 özeti: ${r.data_sha256.toString("hex")}`);
     const pdf = await renderPdf(reportModel(r.data, "aylik"), { footerLines: lines });
     const archiveId = await storeFile(db, actor.userId, { data: pdf, originalName: `KAF-aylik-rapor-${r.month}-arsiv.pdf`, purpose: "aylik_rapor" });

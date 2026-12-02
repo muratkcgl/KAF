@@ -24,6 +24,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const env = config().KAF_ENV;
   const actor = await currentActor();
   const authority = actor ? await currentAuthority() : null;
+  if (env === "masaustu") return <DesktopShell loggedIn={!!actor}>{children}</DesktopShell>;
   return (
     <html lang="tr">
       <body>
@@ -69,6 +70,43 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </header>
         {children}
         <ServiceWorkerRegister />
+      </body>
+    </html>
+  );
+}
+
+/** Masaüstü programının menüsü: yalnızca tek kullanıcının işleri. */
+function DesktopShell({ loggedIn, children }: { loggedIn: boolean; children: React.ReactNode }) {
+  return (
+    <html lang="tr">
+      <body>
+        <header className="ust">
+          <div className="ic">
+            <Link href="/" className="logo">KAF</Link>
+            {loggedIn && (
+              <nav aria-label="Ana menü">
+                <Link href="/">Ana sayfa</Link>
+                <Link href="/masaustu/uyeler">Üyeler</Link>
+                <Link href="/masaustu/para-girisi">Para girişi</Link>
+                <Link href="/masaustu/cekim">Para çekme</Link>
+                <Link href="/masaustu/fiyat">Kur ve altın fiyatı</Link>
+                <Link href="/masaustu/alim-satim">Alım-satım</Link>
+                <Link href="/giderler">Gider ve gelir</Link>
+                <Link href="/masaustu/ay-sonu">Ay sonu</Link>
+                <Link href="/raporlar">Raporlar</Link>
+                <Link href="/hesaplar">Hesaplar</Link>
+                <Link href="/limitler">Limitler</Link>
+                <Link href="/masaustu/yedek">Yedek</Link>
+                <Link href="/yonetim/denetim">Değişiklik geçmişi</Link>
+                <Link href="/masaustu/sifre">Şifre</Link>
+                <form action={logoutAction}>
+                  <button type="submit">Kilitle</button>
+                </form>
+              </nav>
+            )}
+          </div>
+        </header>
+        {children}
       </body>
     </html>
   );

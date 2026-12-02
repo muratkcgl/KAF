@@ -1,11 +1,13 @@
 import { hasFreshStepUp } from "@/lib/server/auth/session";
-import { SECURITY } from "@/lib/server/config";
+import { isDesktopApp, SECURITY } from "@/lib/server/config";
 import type { Actor } from "@/lib/server/actor";
 import { stepUpAction } from "@/app/actions/auth";
 import { ActionForm } from "./ActionForm";
 
 /** Kritik işlemlerden önce doğrulama kodunun yeniden girilmesi için kutu. */
 export async function StepUpBox({ actor }: { actor: Actor }) {
+  // Masaüstü programında doğrulama kodu yoktur (tek kullanıcı, şifreyle giriş).
+  if (isDesktopApp()) return null;
   const fresh = await hasFreshStepUp(actor);
   return (
     <section className="kart" id="adim-dogrulama">

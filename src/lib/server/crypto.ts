@@ -42,9 +42,10 @@ export function encryptBytes(plain: Buffer): Buffer {
   return Buffer.concat([Buffer.from("KAF1"), iv, cipher.getAuthTag(), ct]);
 }
 
-export function decryptBytes(enc: Buffer): Buffer {
+/** k verilmezse uygulamanın anahtarı kullanılır (geri yükleme testi anahtarı ayrıca verir). */
+export function decryptBytes(enc: Buffer, k?: Buffer): Buffer {
   if (enc.subarray(0, 4).toString("latin1") !== "KAF1") throw new Error("Bilinmeyen dosya şifreleme biçimi");
-  const decipher = createDecipheriv("aes-256-gcm", key(), enc.subarray(4, 16));
+  const decipher = createDecipheriv("aes-256-gcm", k ?? key(), enc.subarray(4, 16));
   decipher.setAuthTag(enc.subarray(16, 32));
   return Buffer.concat([decipher.update(enc.subarray(32)), decipher.final()]);
 }
