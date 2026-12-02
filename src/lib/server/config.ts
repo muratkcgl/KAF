@@ -2,7 +2,7 @@ import { z } from "zod";
 
 const schema = z.object({
   DATABASE_URL: z.string().min(1, "DATABASE_URL gerekli (kaf_app rolüyle bağlantı)"),
-  KAF_ENV: z.enum(["gelistirme", "test", "deneme", "canli"]),
+  KAF_ENV: z.enum(["gelistirme", "test", "deneme", "canli", "masaustu"]),
   // 32 baytlık anahtar, base64. TOTP gizli anahtarlarını şifrelemek için.
   KAF_ENCRYPTION_KEY: z.string().refine((v) => Buffer.from(v, "base64").length === 32, {
     message: "KAF_ENCRYPTION_KEY base64 kodlu 32 bayt olmalı",
@@ -25,6 +25,10 @@ export function config(): Config {
     const msg = parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
     throw new Error(`Yapılandırma hatası: ${msg}`);
   }
+  if (parsed.data.KAF_ENV === "masaustu") {
+    if (!parsed.data.KAF_FILES_DIR) throw new Error("Masaüstü programında KAF_FILES_DIR tanımlanmalı");
+    if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(parsed.data.KAF_BASE_URL)) throw new Error("Masaüstü programı yalnızca bu bilgisayardan (127.0.0.1) açılır");
+  }
   if (["canli", "deneme"].includes(parsed.data.KAF_ENV)) {
     if (!parsed.data.KAF_BASE_URL.startsWith("https://")) throw new Error("Canlı ve deneme ortamında KAF_BASE_URL https:// ile başlamalı");
     if (!parsed.data.KAF_FILES_DIR) throw new Error("Canlı ve deneme ortamında KAF_FILES_DIR tanımlanmalı");
@@ -43,6 +47,11 @@ export function filesDir(): string {
 
 export function isProduction(): boolean {
   return config().KAF_ENV === "canli";
+}
+
+/** Masaüstü programı (tek bilgisayar, tek kullanıcı). Kurallar veritabanındaki kurulum ayarından okunur; bu yalnızca arayüz içindir. */
+export function isDesktopApp(): boolean {
+  return process.env.KAF_ENV === "masaustu";
 }
 
 /** Güvenlik ayarları (KAF Kuralları v1, Bölüm 5). */
@@ -70,3 +79,8 @@ export const SECURITY = {
   /** Aynı IP'den saatte en fazla başvuru. */
   applicationsPerIpPerHour: 5,
 } as const;
+
+/** Yalnızca testler: ortam değişkenleri değişince yapılandırmayı yeniden okur. */
+export function resetConfigForTests(): void {
+  cached = null;
+}

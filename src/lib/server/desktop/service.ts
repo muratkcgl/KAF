@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { audit } from "../audit";
 import { requireCapability } from "../authz/roles";
@@ -14,12 +14,17 @@ import { activeLockUntil, lockMessage, maybeLock, serializeOn } from "../auth/lo
 import { confirmDepositIn, minContributionAt, referenceCode, type UnitizeOutcome } from "../finance/deposits";
 import { decidePrice, enterValuationPrice } from "../finance/prices";
 import { approveTrade, createTrade } from "../finance/trades";
-import { isIsoDate, todayIstanbul } from "../finance/dates";
+import { dayHasEnded, isIsoDate, todayIstanbul } from "../finance/dates";
 import { D, formatTl, parseAmount, toDb } from "../finance/money";
 import { storeFile } from "../finance/files";
 import { accountQuantity, ledgerAccountOfCustody } from "../finance/ledger";
 import { closePeriod, submitMonthlyReport } from "../reports/closing";
+import { canonicalJson, monthEnd, type ReportData } from "../reports/build";
+import { reconciliationChecks, type ReconciliationCheck } from "../finance/nav";
+import { reportModel } from "../reports/model";
+import { renderPdf } from "../reports/pdf";
 import { tekKullanici } from "./mode";
+import { wrapKey } from "../../desktop-shared/keywrap";
 
 /**
  * Masaüstü (tek kullanıcı) biçiminin işlemleri. Hepsi mevcut finans kurallarını kullanır; yalnızca "ikinci kişi"
@@ -66,6 +71,9 @@ export async function setupOperator(raw: { fullName: string; password: string; p
     const m = await one<{ id: string }>(db, "insert into members (user_id, status, joined_at, created_at) values ($1, 'aktif', $2, $2) returning id", [u.id, at]);
     await db.query("insert into member_status_history (member_id, from_status, to_status, changed_at, reason) values ($1, null, 'aktif', $2, $3)", [m.id, at, "Programın ilk kurulumu"]);
     await db.query("insert into member_roles (member_id, role, valid_from, reason) values ($1, 'ana_yonetici', $2, $3)", [m.id, at, "Programın ilk kurulumu"]);
+    const key = randomBytes(32);
+    const w = await wrapKey(key, raw.password);
+    await db.query("insert into yedek_anahtari (anahtar, sarili_anahtar, tuz, olusturuldu_at, guncellendi_at) values ($1, $2, $3, $4, $4)", [key, w.wrapped, w.salt, at]);
     await audit(db, { actorUserId: u.id, actorIp: null, action: "masaustu_kuruldu", entityType: "user", entityId: u.id, newValue: { full_name: fullName } });
   });
 }
@@ -119,6 +127,10 @@ export async function changeOperatorPassword(actor: Actor, raw: { current: strin
     const policy = checkPasswordPolicy(raw.next, { fullName: u.full_name });
     if (policy) throw new KafError("sifre", policy);
     await db.query("update users set password_hash = $2, password_changed_at = $3 where id = $1", [actor.userId, await hashPassword(raw.next), now()]);
+    // Bundan sonraki yedekler yeni şifreyle açılır.
+    const k = await one<{ anahtar: Buffer }>(db, "select anahtar from yedek_anahtari for update");
+    const w = await wrapKey(k.anahtar, raw.next);
+    await db.query("update yedek_anahtari set sarili_anahtar = $1, tuz = $2, guncellendi_at = $3", [w.wrapped, w.salt, now()]);
     await audit(db, { actorUserId: actor.userId, actorIp: actor.ip, action: "sifre_degisti", entityType: "user", entityId: actor.userId });
   });
 }
@@ -288,5 +300,132 @@ export async function enterBankBalance(
       newValue: { date: raw.date, balance: toDb(balance), ledger: ledger.toFixed() },
     });
     return { ledger: ledger.toFixed(), entered: balance.toFixed(), matches: ledger.eq(balance) };
+  });
+}
+
+// ---------------------------------------------------------------------------- Üye başına aylık PDF
+
+export interface ClosedMonth {
+  reportId: string;
+  month: string;
+  closedAt: Date;
+  members: { memberId: string; name: string; closingValue: string }[];
+}
+
+/** Kapanmış aylar ve o ayın raporundaki üyeler (en yeni ay önce). */
+export async function closedMonths(actor: Actor): Promise<ClosedMonth[]> {
+  return withDb(async (db) => {
+    await requireCapability(db, actor, "fon_yonetimi");
+    const rows = await many<{ id: string; month: string; decided_at: Date; data: ReportData }>(
+      db,
+      "select id, to_char(month, 'YYYY-MM') as month, decided_at, data from monthly_reports where status = 'onaylandi' order by month desc",
+    );
+    return rows.map((r) => ({
+      reportId: r.id, month: r.month, closedAt: r.decided_at,
+      members: r.data.members.map((m) => ({ memberId: m.memberId, name: m.name, closingValue: m.closingValue })),
+    }));
+  });
+}
+
+/**
+ * Bir üyenin kapanmış ay özeti (PDF): fonun ay özeti, üyenin birimi ve değeri, ay içindeki katkı/çekimleri.
+ * Rakamlar kapanışta saklanan ve özeti doğrulanan rapor verisinden alınır; sonradan hesaplanmaz.
+ */
+export async function memberMonthlyPdf(actor: Actor, reportId: string, memberId: string): Promise<{ data: Buffer; name: string }> {
+  const r = await withDb(async (db) => {
+    await requireCapability(db, actor, "fon_yonetimi");
+    return maybeOne<{ month: string; decided_at: Date; data: ReportData; data_sha256: Buffer }>(
+      db, "select to_char(month, 'YYYY-MM') as month, decided_at, data, data_sha256 from monthly_reports where id = $1 and status = 'onaylandi'", [reportId],
+    );
+  });
+  if (!r) throw new KafError("bulunamadi", "Kapanmış ay raporu bulunamadı.");
+  if (!sha256Bytes(canonicalJson(r.data)).equals(r.data_sha256)) throw new KafError("butunluk", "Saklanan rapor verisinin özeti tutmuyor; PDF üretilmedi.");
+  const member = r.data.members.find((m) => m.memberId === memberId);
+  if (!member) throw new KafError("bulunamadi", "Üye bu ayın raporunda yok.");
+  const fund = reportModel(r.data, "performans").sections[0]!;
+  const prices = await withDb((db) => many<{ asset_type: string; value: string; valid_at: Date; reason: string | null }>(
+    db,
+    `select asset_type, value::text, valid_at, reason from prices
+      where price_kind = 'degerleme_alis' and status = 'onaylandi' and price_date between $1 and $2 order by valid_at`,
+    [r.data.from, r.data.to],
+  ));
+  const priceSection = {
+    title: "Bu ay girilen kur ve altın fiyatları (banka alış)",
+    columns: ["Zaman", "Varlık", "Fiyat (TL)", "Kaynak"],
+    numeric: [false, false, true, false],
+    rows: prices.map((p) => [
+      p.valid_at.toLocaleString("tr-TR", { timeZone: "Europe/Istanbul", dateStyle: "short", timeStyle: "short" }),
+      PRICE_ASSET_NAMES[p.asset_type] ?? p.asset_type, formatTl(p.value, 4), p.reason ?? "",
+    ]),
+    note: prices.length === 0 ? "Bu ay fiyat girilmedi (fonda yalnızca TL vardı veya önceki fiyatlar kullanıldı)." : undefined,
+  };
+  const own = reportModel(r.data, "uye", { memberId, memberName: member.name });
+  const pdf = await renderPdf(
+    { title: `KAF – ${monthName(r.month)} özeti: ${member.name}`, subtitle: own.subtitle, sections: [...own.sections, { ...fund, title: "Fonun tamamı" }, priceSection] },
+    { footerLines: [
+      `Bu özet ${r.decided_at.toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })} tarihinde kapatılan ${r.month} aylık raporundan alınmıştır.`,
+      `Rapor verisinin SHA-256 özeti: ${r.data_sha256.toString("hex")}`,
+    ] },
+  );
+  const safe = member.name.replace(/[^\p{L}\p{N}]+/gu, "-");
+  return { data: pdf, name: `KAF-${r.month}-${safe}.pdf` };
+}
+
+const PRICE_ASSET_NAMES: Record<string, string> = { USD: "ABD doları", EUR: "Euro", XAU_BANKA: "Banka altını (gr)", XAU_YATIRIM: "Yatırım hesabı altını (gr)", XAU_HAS: "Has altın (gr)" };
+
+const MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+export function monthName(month: string): string {
+  return `${MONTHS[Number(month.slice(5, 7)) - 1]} ${month.slice(0, 4)}`;
+}
+
+function sha256Bytes(s: string): Buffer {
+  return createHash("sha256").update(s).digest();
+}
+
+// ---------------------------------------------------------------------------- Ay sonu durumu
+
+export interface MonthCloseStatus {
+  /** Kapatılacak ilk ay (YYYY-MM); kayıt yoksa null. */
+  month: string | null;
+  monthEnd: string | null;
+  ended: boolean;
+  checks: ReconciliationCheck[];
+  accounts: { id: string; name: string; ledger: string; entered: { balance: string; date: string } | null; matches: boolean | null }[];
+}
+
+/** Henüz kapanmamış en eski ayın durumu: mutabakat denetimleri ve her TL hesabının ay sonu bakiyesi. */
+export async function monthCloseStatus(actor: Actor): Promise<MonthCloseStatus> {
+  return withDb(async (db) => {
+    await requireCapability(db, actor, "fon_yonetimi");
+    const m = await maybeOne<{ month: string }>(
+      db,
+      `select to_char(min(date_trunc('month', e.value_date)), 'YYYY-MM') as month from journal_entries e
+        where not exists (select 1 from periods p where p.month = date_trunc('month', e.value_date)::date and p.status = 'kapali')`,
+    );
+    if (!m?.month) return { month: null, monthEnd: null, ended: false, checks: [], accounts: [] };
+    const end = monthEnd(`${m.month}-01`);
+    const ended = dayHasEnded(end);
+    const checks = ended ? await reconciliationChecks(db, end) : [];
+    const accs = await many<{ id: string; name: string; ledger_id: string }>(
+      db,
+      `select c.id, c.name, la.id as ledger_id from custody_accounts c join ledger_accounts la on la.custody_account_id = c.id and la.physical_gold_type_id is null
+        where c.asset_type = 'TRY' and c.closed_at is null order by c.name`,
+    );
+    const accounts = [];
+    for (const a of accs) {
+      const ledger = await accountQuantity(db, a.ledger_id, end);
+      const e = await maybeOne<{ balance: string; d: string }>(
+        db,
+        `select balance::text, balance_date::text as d from bank_balance_entries where custody_account_id = $1 and balance_date <= $2
+          order by balance_date desc, entered_at desc limit 1`,
+        [a.id, end],
+      );
+      accounts.push({
+        id: a.id, name: a.name, ledger: ledger.toFixed(),
+        entered: e ? { balance: new D(e.balance).toFixed(), date: e.d } : null,
+        matches: e && e.d === end ? ledger.eq(new D(e.balance)) : null,
+      });
+    }
+    return { month: m.month, monthEnd: end, ended, checks, accounts };
   });
 }

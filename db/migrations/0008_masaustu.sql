@@ -165,3 +165,38 @@ create index bank_balance_entries_account on bank_balance_entries (custody_accou
 create trigger bank_balance_entries_immutable before update or delete on bank_balance_entries for each row execute function kaf_forbid_change();
 create trigger bank_balance_entries_no_truncate before truncate on bank_balance_entries execute function kaf_forbid_change();
 grant select, insert on bank_balance_entries to kaf_app;
+
+-- Yedek anahtarı: yedekler bu rastgele anahtarla şifrelenir. Anahtarın yönetici şifresiyle sarılmış kopyası her yedeğin
+-- başlığına yazılır; yedek başka bilgisayarda yalnızca şifreyle açılır. Şifre değişince sarılmış kopya yenilenir.
+-- (Anahtarın açık hali bu bilgisayardaki veritabanıyla aynı korumadadır; yedeğin şifrelenmesi USB kaybına karşıdır.)
+create table yedek_anahtari (
+  tek_satir       boolean primary key default true check (tek_satir),
+  anahtar         bytea not null check (length(anahtar) = 32),
+  sarili_anahtar  bytea not null,
+  tuz             bytea not null check (length(tuz) >= 16),
+  olusturuldu_at  timestamptz not null default now(),
+  guncellendi_at  timestamptz not null default now()
+);
+create trigger yedek_anahtari_update_only before update or delete on yedek_anahtari
+  for each row execute function kaf_update_only('sarili_anahtar', 'tuz', 'guncellendi_at');
+create trigger yedek_anahtari_no_truncate before truncate on yedek_anahtari execute function kaf_forbid_change();
+grant select, insert on yedek_anahtari to kaf_app;
+grant update (sarili_anahtar, tuz, guncellendi_at) on yedek_anahtari to kaf_app;
+
+-- Fiyat kaynağı (kullanıcı kararı 2026-12-02): kaynak notu zorunlu, ekran görüntüsü masaüstünde isteğe bağlı.
+-- Çok kullanıcılı biçimde belge zorunluluğu aynen sürer. Kural tetikleyiciyle uygulanır (kısıt yerine), çünkü geri
+-- yüklemede satırlar kurulum ayarından önce yüklenebilir.
+alter table prices drop constraint prices_check1;
+alter table prices add constraint prices_source_reason check (
+  source_id <> 'banka_ekrani' or (entered_by is not null and length(btrim(coalesce(reason, ''))) >= 3)
+);
+create function kaf_price_evidence_guard() returns trigger
+language plpgsql as $$
+begin
+  if new.source_id = 'banka_ekrani' and new.evidence_file_id is null and not kaf_tek_kullanici() then
+    raise exception 'KAF: manuel fiyat belgesiz girilemez' using errcode = 'P0001';
+  end if;
+  return new;
+end;
+$$;
+create trigger prices_evidence_guard before insert on prices for each row execute function kaf_price_evidence_guard();

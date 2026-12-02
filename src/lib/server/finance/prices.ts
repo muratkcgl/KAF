@@ -35,10 +35,11 @@ export async function enterValuationPrice(
   const validAt = parseIstanbulDateTime(raw.validAt);
   if (validAt.getTime() > now().getTime() + 5 * 60_000) throw new KafError("tarih", "Gelecek zamanlı fiyat girilemez.");
   const reason = z.string().trim().min(3, "Fiyatın kaynağını ve gerekçesini yazın.").max(500).parse(raw.reason);
-  if (!raw.evidence) throw new KafError("belge", "Fiyatın görüldüğü ekranın görüntüsünü veya belgesini ekleyin.");
   return withTx(async (db) => {
     await requireCapability(db, actor, "manuel_fiyat_girisi");
-    const fileId = await storeFile(db, actor.userId, { ...raw.evidence!, purpose: "fiyat_belgesi" });
+    // Masaüstünde ekran görüntüsü isteğe bağlı (kaynak notu zorunlu); çok kullanıcılı biçimde zorunlu.
+    if (!raw.evidence && !(await tekKullanici(db))) throw new KafError("belge", "Fiyatın görüldüğü ekranın görüntüsünü veya belgesini ekleyin.");
+    const fileId = raw.evidence ? await storeFile(db, actor.userId, { ...raw.evidence, purpose: "fiyat_belgesi" }) : null;
     const priceDate = istanbulDate(validAt);
     const prev = await maybeOne<{ id: string; value: string }>(
       db,

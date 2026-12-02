@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { DesktopHome } from "@/components/desktop/DesktopHome";
+import { isDesktopApp } from "@/lib/server/config";
 import { ActionForm } from "@/components/ActionForm";
 import { ROLE_NAMES } from "@/lib/server/authz/roles";
 import { myLoginHistory } from "@/lib/server/auth/session";
@@ -14,6 +16,7 @@ export const metadata = { title: "Ana sayfa" };
 
 export default async function Dashboard() {
   const actor = await requireActor();
+  if (isDesktopApp()) return <DesktopHome actor={actor} />;
   const [me, overview, notifications, history, fund] = await Promise.all([
     getMe(actor),
     fundOverview(actor),
