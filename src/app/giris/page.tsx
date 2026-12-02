@@ -63,7 +63,8 @@ async function DesktopEntry() {
   }
   return (
     <main className="dar">
-      <h1>KAF</h1>
+      <h1>Programı açın</h1>
+      <p className="muted">Fon kayıtlarına girmek için şifrenizi yazın.</p>
       <div className="kart">
         <ActionForm action={desktopLoginAction} submitLabel="Giriş" resetOnSuccess={false}>
           <label>
