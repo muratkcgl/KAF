@@ -477,11 +477,14 @@ export async function bankReconciliationCheck(db: Db, date: string): Promise<{ o
          union all
          select s.period_end, s.closing_balance, s.uploaded_at, 2147483647 from bank_statements s
           where s.custody_account_id = $1 and s.period_end <= $2 and s.closing_balance is not null
+         union all
+         select e.balance_date, e.balance, e.entered_at, 2147483647 from bank_balance_entries e
+          where e.custody_account_id = $1 and e.balance_date <= $2
        ) x order by d desc, uploaded_at desc, line_no desc limit 1`,
       [a.id, date],
     );
     if (!b) {
-      if (a.has_movement) problems.push(`${a.name}: ekstre yok`);
+      if (a.has_movement) problems.push(`${a.name}: ekstre veya girilmiş banka bakiyesi yok`);
       continue;
     }
     const ledger = await accountQuantity(db, a.ledger_id, b.d);

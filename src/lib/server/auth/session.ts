@@ -4,6 +4,7 @@ import { decryptSecret, sha256 } from "../crypto";
 import { many, maybeOne, one, withDb, withTx, type Db } from "../db";
 import { AdimDogrulamaGerekli, KafError } from "../errors";
 import { checkTotp } from "../totp";
+import { tekKullanici } from "../desktop/mode";
 import type { Actor, RequestMeta } from "../actor";
 import { recordLoginEvent } from "./events";
 import { activeLockUntil, lockMessage, maybeLock, serializeOn } from "./lockout";
@@ -37,7 +38,7 @@ export async function resolveSession(token: string | undefined | null, meta: Req
         where s.token_hash = $1 and s.stage = 'tam' and s.revoked_at is null and s.expires_at > $2
           and u.status = 'aktif'
           and (s.device_id is null or d.revoked_at is null)
-          and exists (select 1 from totp_factors f where f.user_id = u.id and f.disabled_at is null)`,
+          and (kaf_tek_kullanici() or exists (select 1 from totp_factors f where f.user_id = u.id and f.disabled_at is null))`,
       [sha256(token), at, SECURITY.idleTimeoutMinutes],
     );
     if (!s) return null;
@@ -95,6 +96,8 @@ export async function stepUp(actor: Actor, code: string): Promise<{ ok: true } |
 
 /** Son birkaç dakika içinde TOTP yeniden doğrulanmadıysa işlemi reddeder. Veritabanından taze okunur. */
 export async function requireStepUp(db: Db, actor: Actor): Promise<void> {
+  // Masaüstü biçiminde TOTP yoktur; program kilitlenince şifre yeniden istenir (hareketsizlik süresi).
+  if (await tekKullanici(db)) return;
   const r = await maybeOne<{ ok: boolean }>(
     db,
     `select (stepped_up_at is not null and stepped_up_at > $2::timestamptz - make_interval(mins => $3)) as ok

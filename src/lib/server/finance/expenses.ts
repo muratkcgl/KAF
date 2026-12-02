@@ -1,3 +1,4 @@
+import { tekKullanici } from "../desktop/mode";
 import { z } from "zod";
 import { audit } from "../audit";
 import { requireStepUp } from "../auth/session";
@@ -89,7 +90,7 @@ export async function decideExpense(actor: Actor, id: string, decision: "onay" |
       [id],
     );
     if (!e) throw new KafError("bulunamadi", "Onay bekleyen gider bulunamadı.");
-    if (e.created_by === actor.userId) throw new KafError("kendi_islemi", "Kendi girdiğiniz gideri onaylayamazsınız.");
+    if ((e.created_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi girdiğiniz gideri onaylayamazsınız.");
     let entryId: string | null = null;
     if (decision === "onay") {
       const amount = new D(e.amount);
@@ -184,7 +185,7 @@ export async function decideIncome(actor: Actor, id: string, decision: "onay" | 
       [id],
     );
     if (!i) throw new KafError("bulunamadi", "Onay bekleyen gelir bulunamadı.");
-    if (i.created_by === actor.userId) throw new KafError("kendi_islemi", "Kendi girdiğiniz geliri onaylayamazsınız.");
+    if ((i.created_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi girdiğiniz geliri onaylayamazsınız.");
     let entryId: string | null = null;
     if (decision === "onay") {
       const amount = new D(i.amount);

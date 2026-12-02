@@ -18,7 +18,8 @@ export type LoginEventType =
   | "oturum_sonlandirildi"
   | "adim_dogrulama"
   | "adim_dogrulama_hatali"
-  | "kurtarma_kodlari_yenilendi";
+  | "kurtarma_kodlari_yenilendi"
+  | "masaustu_giris";
 
 /** Kilit sayacına giren hatalı denemeler. */
 export const FAILURE_EVENTS: LoginEventType[] = [
@@ -29,7 +30,7 @@ export const FAILURE_EVENTS: LoginEventType[] = [
 ];
 
 /** Sayaçları sıfırlayan tam başarılı giriş. */
-export const SUCCESS_EVENTS: LoginEventType[] = ["totp_dogru", "kurtarma_kodu_kullanildi"];
+export const SUCCESS_EVENTS: LoginEventType[] = ["totp_dogru", "kurtarma_kodu_kullanildi", "masaustu_giris"];
 
 export async function recordLoginEvent(
   db: Db,

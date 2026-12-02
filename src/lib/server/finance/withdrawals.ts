@@ -1,3 +1,4 @@
+import { tekKullanici } from "../desktop/mode";
 import { z } from "zod";
 import { audit } from "../audit";
 import { requireStepUp } from "../auth/session";
@@ -127,7 +128,7 @@ export async function approveWithdrawal(actor: Actor, id: string): Promise<Redee
       [id],
     );
     if (!w) throw new KafError("bulunamadi", "Onay bekleyen çekim talebi bulunamadı.");
-    if (w.member_user_id === actor.userId || w.created_by === actor.userId) throw new KafError("kendi_islemi", "Kendi çekim talebinizi onaylayamazsınız.");
+    if ((w.member_user_id === actor.userId || w.created_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi çekim talebinizi onaylayamazsınız.");
     const navDate = todayIstanbul();
     await db.query("update withdrawal_requests set status = 'onaylandi', approved_by = $2, approved_at = $3, nav_date = $4 where id = $1", [id, actor.userId, now(), navDate]);
     if (w.kind === "tam") await changeMemberStatus(db, w.member_id, "ayriliyor", actor.userId, "Tam çekim (üyelikten ayrılma) talebi onaylandı");
@@ -149,7 +150,7 @@ export async function rejectWithdrawal(actor: Actor, id: string, rawReason: stri
       [id],
     );
     if (!w) throw new KafError("bulunamadi", "Sonuçlanmamış çekim talebi bulunamadı.");
-    if (w.member_user_id === actor.userId) throw new KafError("kendi_islemi", "Kendi talebinizi sonuçlandıramazsınız.");
+    if ((w.member_user_id === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi talebinizi sonuçlandıramazsınız.");
     await db.query("update withdrawal_requests set status = 'reddedildi', decision_reason = $2 where id = $1", [id, reason]);
     // Onaylanmış tam çekim itfa edilmeden reddedilirse üye yeniden aktif olur.
     if (w.status === "onaylandi" && w.kind === "tam") await changeMemberStatus(db, w.member_id, "aktif", actor.userId, `Tam çekim talebi reddedildi: ${reason}`);
@@ -244,7 +245,7 @@ export async function createPayout(
       [withdrawalId],
     );
     if (!w) throw new KafError("bulunamadi", "Ödeme bekleyen çekim bulunamadı.");
-    if (w.member_user_id === actor.userId) throw new KafError("kendi_islemi", "Kendinize yapılacak ödemeyi giremezsiniz.");
+    if ((w.member_user_id === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendinize yapılacak ödemeyi giremezsiniz.");
     if (!(await maybeOne(db, "select 1 from custody_accounts where id = $1 and asset_type = 'TRY' and closed_at is null", [cashAccountId]))) {
       throw new KafError("hesap", "Açık bir TL hesabı seçin.");
     }
@@ -277,8 +278,8 @@ export async function approvePayout(actor: Actor, payoutId: string): Promise<voi
       [payoutId],
     );
     if (!p) throw new KafError("bulunamadi", "Onay bekleyen ödeme bulunamadı.");
-    if (p.created_by === actor.userId) throw new KafError("kendi_islemi", "Kendi girdiğiniz ödemeyi onaylayamazsınız.");
-    if (p.member_user_id === actor.userId) throw new KafError("kendi_islemi", "Kendinize yapılan ödemeyi onaylayamazsınız.");
+    if ((p.created_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi girdiğiniz ödemeyi onaylayamazsınız.");
+    if ((p.member_user_id === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendinize yapılan ödemeyi onaylayamazsınız.");
     const amount = new D(p.amount);
     await enforceLimit(db, "odeme", amount);
     if (amount.gt(await payoutRemaining(db, p.withdrawal_request_id, false))) throw new KafError("tutar", "Ödeme, kalan borcu aşıyor.");
@@ -317,7 +318,7 @@ export async function rejectPayout(actor: Actor, payoutId: string, rawReason: st
     await requireCapability(db, actor, "islem_dogrulama");
     const p = await maybeOne<{ id: string; created_by: string }>(db, "select id, created_by from payouts where id = $1 and status = 'onay_bekliyor' for update", [payoutId]);
     if (!p) throw new KafError("bulunamadi", "Onay bekleyen ödeme bulunamadı.");
-    if (p.created_by === actor.userId) throw new KafError("kendi_islemi", "Kendi ödemenizi reddedemezsiniz; iptal edebilirsiniz.");
+    if ((p.created_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi ödemenizi reddedemezsiniz; iptal edebilirsiniz.");
     await db.query(
       "insert into approvals (subject_type, subject_id, subject_created_by, approver_id, decision, reason, decided_at) values ('payout', $1, $2, $3, 'red', $4, $5)",
       [p.id, p.created_by, actor.userId, reason, now()],

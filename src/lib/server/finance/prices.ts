@@ -1,3 +1,4 @@
+import { tekKullanici } from "../desktop/mode";
 import { z } from "zod";
 import { audit } from "../audit";
 import { requireActiveMember, requireCapability } from "../authz/roles";
@@ -72,7 +73,7 @@ export async function decidePrice(actor: Actor, priceId: string, decision: "onay
       [priceId],
     );
     if (!p) throw new KafError("bulunamadi", "Onay bekleyen fiyat bulunamadı.");
-    if (p.entered_by === actor.userId) throw new KafError("kendi_islemi", "Kendi girdiğiniz fiyatı onaylayamazsınız.");
+    if ((p.entered_by === actor.userId) && !(await tekKullanici(db))) throw new KafError("kendi_islemi", "Kendi girdiğiniz fiyatı onaylayamazsınız.");
     if (decision === "onay") await requireConsentIfDelegate(db, actor, consentKeys.approval("price", p.id));
     await db.query(
       "insert into approvals (subject_type, subject_id, subject_created_by, approver_id, decision, reason, decided_at) values ('price', $1, $2, $3, $4, $5, $6)",

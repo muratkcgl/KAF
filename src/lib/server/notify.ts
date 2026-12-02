@@ -1,5 +1,6 @@
 import { now } from "./clock";
 import { one, type Db } from "./db";
+import { tekKullanici } from "./desktop/mode";
 
 /**
  * Uygulama içi bildirim oluşturur. Önemli bildirimler (email: true) e-posta kuyruğuna ve üyenin açtığı her cihaza
@@ -19,7 +20,8 @@ export async function notify(
     "insert into notifications (user_id, kind, title, body, created_at) values ($1, $2, $3, $4, $5)",
     [userId, n.kind, n.title, n.body, at],
   );
-  if (n.email) {
+  // Masaüstü biçiminde e-posta ve telefon bildirimi gönderilmez (üyeler programa girmez).
+  if (n.email && !(await tekKullanici(db))) {
     const u = await one<{ email: string }>(db, "select email from users where id = $1", [userId]);
     await queueEmail(db, u.email, `KAF: ${n.title}`, n.body);
     await db.query(
