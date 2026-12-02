@@ -13,7 +13,7 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
-  serverExternalPackages: ["@node-rs/argon2", "pg", "exceljs"],
+  serverExternalPackages: ["@node-rs/argon2", "pg", "exceljs", "pdfkit"],
   // Dekont ve belge yüklemeleri: dosya sınırı 10 MB (sunucu da ayrıca denetler), form alanları için pay bırakıldı.
   experimental: { serverActions: { bodySizeLimit: "11mb" } },
   async headers() {

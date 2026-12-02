@@ -6,7 +6,7 @@ import { decryptBytes, encryptBytes } from "../crypto";
 import { one, type Db } from "../db";
 import { KafError } from "../errors";
 
-export type FilePurpose = "dekont" | "fiyat_belgesi" | "sahiplik_belgesi" | "islem_belgesi" | "ekstre" | "gider_belgesi" | "odeme_belgesi" | "yatirim_belgesi" | "duzeltme_belgesi";
+export type FilePurpose = "dekont" | "fiyat_belgesi" | "sahiplik_belgesi" | "islem_belgesi" | "ekstre" | "gider_belgesi" | "odeme_belgesi" | "yatirim_belgesi" | "duzeltme_belgesi" | "aylik_rapor";
 export const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 /** Ekstre dosyası: Excel (zip imzası) veya ikili veri içermeyen düz metin CSV. */

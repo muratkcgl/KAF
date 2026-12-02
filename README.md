@@ -3,9 +3,9 @@
 KAF üyelerinin ortak birikim ve yatırımlarını takip ettiği web uygulaması (PWA).
 Mimari ve kurallar: "KAF – Mimari ve Tasarım Belgesi (Sürüm 0.1)" ve "KAF Kuralları v1".
 
-> **Durum:** Aşama 4 (yatırımlar ve yönetim: üye oylaması, yatırım kayıtları, ek katkı ve alt havuzlar, yatırım giderleri ve satışı,
-> ana yönetici değişikliği, geçici devir, tarihsel düzeltme). Aşama 1, 2 ve 3 tamamlandı.
-> Banka ekstresi, para çekme, fiziki altın, kapanış ve oylama sonraki aşamalarda.
+> **Durum:** Aşama 5 (raporlama ve aylık kapanış: üye paneli, edinim bazında getiri, bütün rapor türleri, PDF ve Excel çıktısı,
+> aylık rapor, üye onayı/reddi, yeniden sunma, PDF arşivi ve dönem kilidi). Aşama 1, 2, 3 ve 4 tamamlandı.
+> Canlı sunucu, yedekten geri yükleme ve bildirim kanalları Aşama 6'da.
 > Gerçek para ve gerçek veri işlenmez; hesap yapısı hukuki ve mali açıdan değerlendirilmeden canlıya çıkılmaz.
 
 ## Teknoloji
@@ -112,6 +112,24 @@ npm run dev
   katkılar çift onaylı iadeyle geri ödenir. Satışta gelir ortak fona döner; ek katkı sahiplerinin payı satış gününün resmi NAV'ıyla
   KAF birimine dönüşür (önerilen seçenek, kullanıcı kararı bekleniyor). Yatırım giderleri Giderler ekranından "maliyete ekle" veya
   "gider yaz" olarak girilir.
+
+## Raporlama ve aylık kapanış (Aşama 5)
+
+- **Üye paneli:** toplam yatırılan ve çekilen para, birim, ortaklık oranı, güncel birim değeri ve değer, toplam kazanç ve yüzdesi,
+  yıllık para ağırlıklı getiri (XIRR), aylık katkılar, varlık dağılımı ve her katkının ayrı satırı (o günkü birim değeri, alınan ve
+  kalan birim, bugünkü değeri, kazancı). Çekimler en eski edinimden düşülür. Fon performansı zaman ağırlıklıdır (resmi NAV kayıtlarındaki
+  birim değeri değişimi): son 3, 6, 12 ay ve kuruluştan beri. Her üye her üyenin panelini görür; sıralama veya karşılaştırma yoktur.
+- **Raporlar:** aylık, üç aylık, altı aylık, yıllık, özel aralık, üye, varlık, yatırım, genel performans, katkı ve çekim, kâr/zarar ve
+  banka mutabakatı. Rakamlar defterden ve onaylı fiyatlardan üretilir; NAV değişimi katkı, çekim, gelir, gider ve fiyat değişimiyle
+  kuruşu kuruşuna açıklanır (tutmazsa raporda uyarı çıkar). Ekran, PDF ve Excel aynı modelden üretilir; testler PDF'teki rakamları
+  ekrandakilerle iki yönde karşılaştırır. Fiyat eksikse rapor hazırlanmaz (tahmin yapılmaz).
+- **Aylık kapanış:** ana yönetici ay bittikten sonra raporu sunar. Sunmadan önce ay sonu NAV'ı kesinleşir; bekleyen işlem varsa veya bir
+  mutabakat denetimi "geçti" değilse (uyarı dahil) rapor sunulmaz. Sunulan ay "kapanışta"dır, o aya kayıt yazılamaz. Rapor, o an aktif
+  olan bütün üyelere gider; her üye onaylar veya gerekçesiyle reddeder (cevap değiştirilemez). Bir ret raporu geri gönderir ve ayı yeniden
+  açar; yönetici düzeltip yeni sürüm sunar. Eski sürümler ve ret gerekçeleri silinmez. Cevap süresi 14 gündür; süre içinde cevap
+  vermeyen üye onaylamış sayılır (Madde 16 kararı). Herkes onaylayınca yönetici dönemi kapatır: denetimler yeniden çalışır, rakamların
+  sunulan raporla aynı olduğu doğrulanır, onay listesi ve veri özetiyle (SHA-256) PDF arşivlenir, ay kilitlenir. Kapalı aya ait düzeltme
+  tarihsel düzeltme süreciyle yapılır. Bu kuralların hepsi veritabanında da denetlenir (göç 0006).
 
 ## Testler
 

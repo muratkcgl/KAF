@@ -100,10 +100,11 @@ export async function freezeNavFor(actor: Actor, date: string): Promise<NavSnaps
 export async function memberUnitHistory(actor: Actor, memberId: string) {
   return withDb(async (db) => {
     await requireActiveMember(db, actor);
-    return many<{ effective_date: string; kind: string; units_delta: string; nav: string; units_outstanding: string; amount_tl: string | null }>(
+    // Tarihsel düzeltmeyle yazılan birimlerin NAV kaydı yoktur; onlar da listelenir.
+    return many<{ effective_date: string; kind: string; units_delta: string; nav: string | null; units_outstanding: string | null; amount_tl: string | null }>(
       db,
       `select t.effective_date, t.kind, t.units_delta::text, s.nav::text, s.units_outstanding::text, l.amount_tl::text
-         from unit_transactions t join nav_snapshots s on s.id = t.nav_snapshot_id left join unit_lots l on l.unit_transaction_id = t.id
+         from unit_transactions t left join nav_snapshots s on s.id = t.nav_snapshot_id left join unit_lots l on l.unit_transaction_id = t.id
         where t.member_id = $1 order by t.effective_date desc, t.created_at desc limit 200`,
       [memberId],
     );

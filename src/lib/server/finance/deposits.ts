@@ -12,7 +12,7 @@ import { requireOwnershipForInflow } from "./accounts";
 import { dayHasEnded, isIsoDate, todayIstanbul } from "./dates";
 import { storeFile } from "./files";
 import { linkStatementLine, openTanimsizLines, tanimsizLineFor } from "./statements";
-import { ledgerAccountOfCustody, lockFinance, postEntry, systemAccountId } from "./ledger";
+import { ledgerAccountOfCustody, lockFinance, postEntry, requireOpenPeriod, systemAccountId } from "./ledger";
 import { D, formatTl, parseAmount, toDb, type Dec } from "./money";
 import { freezeNav } from "./nav";
 import { unitsForContribution } from "./units";
@@ -263,6 +263,7 @@ export async function confirmDeposit(
     );
     if (!n || n.status !== "bildirildi") throw new KafError("bulunamadi", "Onay bekleyen bildirim bulunamadı.");
     if (n.member_user_id === actor.userId || n.created_by === actor.userId) throw new KafError("kendi_islemi", "Kendi para yatırma bildiriminizi onaylayamazsınız.");
+    await requireOpenPeriod(db, raw.valueDate);
     await requireOwnershipForInflow(db, n.custody_account_id);
     const min = await minContributionAt(db, n.created_at);
     if (amount.lt(min)) {

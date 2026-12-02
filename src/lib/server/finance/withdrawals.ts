@@ -62,7 +62,12 @@ async function changeMemberStatus(db: Db, memberId: string, to: "ayriliyor" | "a
   );
   await db.query("update members set status = $2, left_at = $3 where id = $1", [memberId, to, to === "ayrildi" ? now() : null]);
   // Ayrılığı onaylanan üye açık oylamaların oy listesinden çıkarılır (Karar 15).
-  if (to !== "aktif") await removeVoterFromOpenProposals(db, memberId, reason, userId);
+  if (to !== "aktif") {
+    await removeVoterFromOpenProposals(db, memberId, reason, userId);
+    // Aylık raporun cevap listesinden de çıkarılır (Aşama 5).
+    const { removeResponderFromOpenReports } = await import("../reports/closing");
+    await removeResponderFromOpenReports(db, memberId, reason, userId);
+  }
 }
 
 /** Üye TL tutarı veya "tümü" ile çekim talebi açar (Karar 5). Tam çekim üyelikten ayrılmadır. */

@@ -15,7 +15,7 @@ const d = pastWeekdays(4);
 const FIN_TABLES = [
   "files", "custody_accounts", "account_holders", "holding_arrangements", "ledger_accounts", "periods", "journal_entries", "journal_lines",
   "approvals", "prices", "nav_snapshots", "nav_snapshot_lines", "unit_transactions", "unit_lots", "deposit_notices", "deposit_confirmations",
-  "trades", "market_holidays",
+  "trades", "market_holidays", "monthly_reports", "report_responders", "report_responses",
 ];
 
 beforeAll(async () => {
@@ -49,7 +49,9 @@ describe("finansal kayıtlar veritabanı seviyesinde korunur", () => {
       }
       await expect(c.query("insert into ledger_accounts (code, name, kind, asset_type) values ('9999', 'x', 'varlik', 'TRY')")).rejects.toThrow(/permission denied/);
       await expect(c.query("insert into asset_types (code, name, unit, input_decimals) values ('BTC','x','x',8)")).rejects.toThrow(/permission denied/);
-      await expect(c.query("update periods set status = 'kapali'")).rejects.toThrow(/permission denied/);
+      // Aşama 5: dönem durumu yalnızca kapanış kurallarıyla değişir (onaylı rapor olmadan kapanmaz, kapalı dönem açılmaz).
+      await expect(c.query("update periods set status = 'kapali'")).rejects.toThrow(/geçemez|onayladığı rapor|permission denied/);
+      await expect(c.query("update periods set month = month")).rejects.toThrow(/permission denied/);
     });
   });
 
