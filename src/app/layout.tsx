@@ -6,6 +6,8 @@ import { currentActor, currentAuthority } from "@/lib/web/auth";
 import { hasCapability } from "@/lib/server/authz/roles";
 import { logoutAction } from "./actions/auth";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
+import { DesktopNav } from "@/components/desktop/DesktopNav";
+import { Icon } from "@/components/desktop/Icon";
 
 export const metadata: Metadata = {
   title: { default: "KAF – Kuzen Atılım Fonu", template: "%s · KAF" },
@@ -18,7 +20,7 @@ export const metadata: Metadata = {
 // Bütün sayfalar istek anında, oturum doğrulanarak üretilir; hiçbir sayfa önceden üretilip önbelleğe alınmaz.
 export const dynamic = "force-dynamic";
 
-export const viewport: Viewport = { themeColor: "#1f4e79", width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { themeColor: "#0f1b33", width: "device-width", initialScale: 1 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const env = config().KAF_ENV;
@@ -75,38 +77,46 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   );
 }
 
-/** Masaüstü programının menüsü: yalnızca tek kullanıcının işleri. */
+/** Masaüstü programının kabuğu: solda gruplu menü, sağda sayfa. Yalnızca tek kullanıcının işleri. */
 function DesktopShell({ loggedIn, children }: { loggedIn: boolean; children: React.ReactNode }) {
   return (
     <html lang="tr">
-      <body>
-        <header className="ust">
-          <div className="ic">
-            <Link href="/" className="logo">KAF</Link>
-            {loggedIn && (
-              <nav aria-label="Ana menü">
-                <Link href="/">Ana sayfa</Link>
-                <Link href="/masaustu/uyeler">Üyeler</Link>
-                <Link href="/masaustu/para-girisi">Para girişi</Link>
-                <Link href="/masaustu/cekim">Para çekme</Link>
-                <Link href="/masaustu/fiyat">Kur ve altın fiyatı</Link>
-                <Link href="/masaustu/alim-satim">Alım-satım</Link>
-                <Link href="/giderler">Gider ve gelir</Link>
-                <Link href="/masaustu/ay-sonu">Ay sonu</Link>
-                <Link href="/raporlar">Raporlar</Link>
-                <Link href="/hesaplar">Hesaplar</Link>
-                <Link href="/limitler">Limitler</Link>
-                <Link href="/masaustu/yedek">Yedek</Link>
-                <Link href="/yonetim/denetim">Değişiklik geçmişi</Link>
-                <Link href="/masaustu/sifre">Şifre</Link>
-                <form action={logoutAction}>
-                  <button type="submit">Kilitle</button>
-                </form>
-              </nav>
-            )}
+      <body className={loggedIn ? "masaustu" : "masaustu giris-ekrani"}>
+        {loggedIn ? (
+          <div className="kabuk">
+            <aside className="yan">
+              <Link href="/" className="marka">
+                <span className="marka-simge" aria-hidden="true">K</span>
+                <span className="marka-yazi">
+                  <strong>KAF</strong>
+                  <small>Kuzen Atılım Fonu</small>
+                </span>
+              </Link>
+              <DesktopNav
+                logout={
+                  <form action={logoutAction}>
+                    <button type="submit" className="kilitle">
+                      <Icon name="kilit" size={18} />
+                      <span>Kilitle</span>
+                    </button>
+                  </form>
+                }
+              />
+            </aside>
+            <div className="icerik">{children}</div>
           </div>
-        </header>
-        {children}
+        ) : (
+          <>
+            <header className="giris-marka">
+              <span className="marka-simge" aria-hidden="true">K</span>
+              <span className="marka-yazi">
+                <strong>KAF</strong>
+                <small>Kuzen Atılım Fonu</small>
+              </span>
+            </header>
+            {children}
+          </>
+        )}
       </body>
     </html>
   );

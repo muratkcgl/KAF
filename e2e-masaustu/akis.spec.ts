@@ -131,6 +131,21 @@ test("bir ayın tamamı: kurulum → üyeler → para → kur → banka bakiyesi
   expect(text).not.toContain("Ali Kuzen");
   expect(monthEnd).toBeTruthy();
 
+  // Ana sayfa grafikleri yalnızca kayıtlardan: üç resmi gün sonu değeri, tek varlık (TL), üç üye, bir aylık giriş.
+  await page.goto("/");
+  await expect(page.getByTestId("ana-nav")).toHaveText("35.000,50 TL");
+  await expect(page.getByTestId("grafik-birim").locator("svg")).toBeVisible();
+  await expect(page.getByTestId("grafik-dagilim")).toContainText("Türk lirası");
+  await expect(page.getByTestId("grafik-dagilim")).toContainText("35.000,50 TL");
+  await expect(page.getByTestId("grafik-dagilim")).toContainText("%100,00");
+  await expect(page.getByTestId("grafik-paylar").locator("li")).toHaveCount(3);
+  await expect(page.getByTestId("grafik-paylar").locator("li").first()).toContainText("Ayşe Kuzen");
+  await expect(page.getByTestId("grafik-paylar")).toContainText("20.000,50 TL");
+  await page.getByText("Tablo olarak göster").last().click();
+  await expect(page.getByRole("row", { name: /35\.000,50.*0,00/ })).toBeVisible();
+  await page.getByRole("tab", { name: "Fon büyüklüğü" }).click();
+  await expect(page.getByTestId("grafik-nav").locator("svg")).toBeVisible();
+
   // Para çekme: bugün girilir, bugünün gün sonu değeriyle hesaplanmayı bekler; iptal edilebilir.
   await page.goto("/masaustu/cekim");
   await page.getByLabel("Üye").selectOption({ label: "Ali Kuzen" });
@@ -158,4 +173,15 @@ test("bir ayın tamamı: kurulum → üyeler → para → kur → banka bakiyesi
   await expect(page.locator(".alert-ok")).toBeVisible();
   await page.reload();
   await expect(page.getByTestId("limitler")).toContainText(/50\.000,00 TL, .* itibarıyla/);
+
+  // Bugün tarihli para girişi gün bitene kadar birime çevrilmez; ana sayfa bunu açıkça söyler, fon değeri değişmez.
+  await page.goto("/masaustu/para-girisi");
+  await page.getByLabel("Üye").selectOption({ label: "Ayşe Kuzen" });
+  await page.getByLabel("Tutar (TL)").fill("6000");
+  await page.getByRole("button", { name: "Kaydet" }).click();
+  await expect(page.locator(".alert-ok")).toContainText("Birime çevrilmeyi bekliyor");
+  await page.goto("/");
+  await expect(page.getByTestId("ana-nav")).toHaveText("35.000,50 TL");
+  await expect(page.getByTestId("bekleyen-giris")).toContainText("6.000,00 TL para girişi (1 kayıt)");
+  await expect(page.getByTestId("bekleyen-uyari")).toContainText("gece 00:00");
 });
