@@ -50,6 +50,11 @@ export interface DashboardCharts {
   flows: MonthFlow[];
   /** Son resmi gün sonu birim değerinin başlangıç değerine (1.000 TL) göre değişimi; resmi kayıt yoksa null. */
   sinceInception: { percent: string; positive: boolean; asOf: string } | null;
+  /**
+   * Kaydedilmiş ama henüz birime çevrilmemiş para girişleri. Bu para, valör gününün resmi gün sonu değeri belli olup
+   * birime çevrilince deftere ve fon değerine girer; o zamana kadar fon değerinde görünmez.
+   */
+  pendingDeposits: { count: number; totalLabel: string; todayCount: number; olderCount: number } | null;
 }
 
 const MONTHS = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
@@ -152,6 +157,18 @@ export async function dashboardCharts(
          select to_char(nav_date, 'YYYY-MM'), 0, amount_tl from withdrawal_requests where units_redeemed is not null and amount_tl is not null
        ) x group by month order by month`,
     );
+    const today = todayIstanbul();
+    const pend = await many<{ value_date: string; amount: string }>(
+      db,
+      `select c.value_date, c.actual_amount::text as amount from deposit_notices d
+         join deposit_confirmations c on c.deposit_notice_id = d.id and c.decision = 'onay' where d.status = 'onaylandi'`,
+    );
+    const pendingDeposits = pend.length === 0 ? null : {
+      count: pend.length,
+      totalLabel: formatTl(pend.reduce((a, r) => a.plus(r.amount), ZERO)),
+      todayCount: pend.filter((r) => r.value_date >= today).length,
+      olderCount: pend.filter((r) => r.value_date < today).length,
+    };
     const unitPrice: SeriesPoint[] = [];
     const navHistory: SeriesPoint[] = [];
     for (const s of snaps) {
@@ -176,6 +193,7 @@ export async function dashboardCharts(
       shares: current ? sharesOf(current.positions, current.valuation.unitsOutstanding) : [],
       flows: monthlyFlows(flowRows, currentMonth),
       sinceInception,
+      pendingDeposits,
     };
   });
 }

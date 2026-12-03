@@ -128,6 +128,7 @@ body.masaustu.giris-ekrani .kart { box-shadow: 0 20px 50px rgba(0, 0, 0, .35); b
 .kahraman .etiket { color: #bcd2fb; }
 .kahraman-sayi { font-size: 2.3rem; font-weight: 750; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.15; margin-top: 4px; }
 .kahraman-alt { color: #d6e4ff; font-variant-numeric: tabular-nums; }
+.kahraman-bekleyen { margin-top: 6px; font-size: .85rem; color: #e3edff; background: #ffffff1a; border-radius: 8px; padding: 6px 10px; }
 .kahraman-uyari { background: #ffffff1f; padding: 10px 12px; border-radius: 10px; margin: 6px 0 0; }
 .kahraman-uyari a { color: #fff; font-weight: 600; }
 .kpi-sayi { font-size: 1.65rem; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }

@@ -43,6 +43,18 @@ export async function DesktopHome({ actor }: { actor: Actor }) {
         </p>
       )}
 
+      {charts.pendingDeposits && (
+        <p className="alert alert-warn" data-testid="bekleyen-uyari">
+          {charts.pendingDeposits.count} para girişi ({charts.pendingDeposits.totalLabel} TL) kaydedildi ama henüz birime çevrilmedi, bu yüzden fon değerinde görünmüyor.{" "}
+          {charts.pendingDeposits.todayCount > 0 && (
+            <>Bugün tarihli girişler, bugünün gün sonu birim değeriyle çevrilir: gece 00:00&apos;dan sonra <Link href="/masaustu/para-girisi">Para girişi</Link> sayfasında &quot;Bekleyenleri işle&quot;ye basın.{" "}</>
+          )}
+          {charts.pendingDeposits.olderCount > 0 && (
+            <>Geçmiş tarihli {charts.pendingDeposits.olderCount} kayıt da bekliyor; <Link href="/masaustu/para-girisi">Para girişi</Link> sayfasında &quot;Bekleyenleri işle&quot;ye basınca nedeni yazar (çoğunlukla o günün kur veya altın fiyatı eksiktir).</>
+          )}
+        </p>
+      )}
+
       <div className="ust-sira">
         <section className="kart kahraman">
           <span className="etiket">Fonun bugünkü değeri</span>
@@ -50,6 +62,11 @@ export async function DesktopHome({ actor }: { actor: Actor }) {
             <>
               <strong className="kahraman-sayi" data-testid="ana-nav">{formatTl(fund.current.valuation.nav)} TL</strong>
               <span className="kahraman-alt">Birim değeri {formatTl(fund.current.unitPrice, 4)} TL</span>
+              {charts.pendingDeposits && (
+                <span className="kahraman-bekleyen" data-testid="bekleyen-giris">
+                  + {charts.pendingDeposits.totalLabel} TL para girişi ({charts.pendingDeposits.count} kayıt) birime çevrilmeyi bekliyor; çevrilince fon değerine eklenir.
+                </span>
+              )}
             </>
           ) : (
             <p className="kahraman-uyari">
